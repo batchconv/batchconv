@@ -1,0 +1,13 @@
+// Cloudflare Workers static-assets config. The Worker is named "batchconv" in the dashboard;
+// the name here must match it or Cloudflare's builds fail.
+{
+  "name": "batchconv",
+  "compatibility_date": "2025-09-01",
+  "assets": {
+    "directory": "./dist",
+    // Serve dist/404.html (with a 404 status) for unknown URLs instead of an empty response.
+    "not_found_handling": "404-page",
+    // /mov-to-mp4 → /mov-to-mp4/ and serve its index.html.
+    "html_handling": "auto-trailing-slash"
+  }
+}

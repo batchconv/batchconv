@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Only this site's own files may load, and the page may not contact any other host.
+     This is what guarantees files are never uploaded. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' blob:; img-src 'self' blob: data:; media-src 'self' blob:; font-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+<link rel="canonical" href="{{canonical}}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="BatchConv">
+<meta property="og:title" content="{{ogTitle}}">
+<meta property="og:description" content="{{description}}">
+<meta property="og:url" content="{{canonical}}">
+<meta name="twitter:card" content="summary">
+<meta name="theme-color" content="#f1ece1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#13120f" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/vendor/fonts/bricolage-grotesque-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/styles.css">
+<script type="application/ld+json">{{jsonld}}</script>
+</head>
+<body data-focus="{{focus}}" data-preset='{{preset}}'>
+<div class="wrap">
+{{header}}
+
+  <section class="hopper" id="drop" aria-label="Add files">
+    <div class="hopper-art" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <div>
+      <p class="hopper-title"><span class="idle-only">{{hopperTitle}}</span><span class="drag-only">Let go. We’ll sort it.</span></p>
+      <p class="hopper-sub">{{hopperSub}}</p>
+    </div>
+    <div class="hopper-btns">
+      <button class="ink" id="pickFiles" type="button">Add files</button>
+      <button id="pickFolder" type="button">Add a folder</button>
+    </div>
+    <input type="file" id="fileInput" multiple hidden>
+    <input type="file" id="folderInput" webkitdirectory multiple hidden>
+  </section>
+
+  <div class="section-label">Stations · set once, applies to every file of that type</div>
+  <div class="stations">
+    <section class="station" id="card-media">
+      <div class="st-head"><span class="st-no">01</span><h2>Video &amp; audio</h2><span class="count" id="cnt-media">0</span></div>
+      <div class="field">
+        <span class="lbl">Video becomes</span>
+        <select id="m-video" aria-label="Video output format">
+          <optgroup label="Video">
+            <option value="mp4" data-short="MP4" selected>MP4 (H.264 + AAC)</option>
+            <option value="webm" data-short="WebM">WebM (VP9 + Opus)</option>
+            <option value="mkv" data-short="MKV">MKV (H.264 + AAC)</option>
+            <option value="mov" data-short="MOV">MOV (H.264 + AAC)</option>
+            <option value="gif" data-short="GIF">Animated GIF</option>
+          </optgroup>
+          <optgroup label="Or keep only the sound">
+            <option value="mp3" data-short="MP3">MP3</option>
+            <option value="m4a" data-short="M4A">M4A (AAC)</option>
+            <option value="wav" data-short="WAV">WAV</option>
+            <option value="flac" data-short="FLAC">FLAC</option>
+          </optgroup>
+        </select>
+      </div>
+      <div class="field">
+        <span class="lbl">Audio becomes</span>
+        <select id="m-audio" aria-label="Audio output format">
+          <option value="mp3" data-short="MP3" selected>MP3</option>
+          <option value="m4a" data-short="M4A">M4A (AAC)</option>
+          <option value="wav" data-short="WAV">WAV</option>
+          <option value="flac" data-short="FLAC">FLAC</option>
+          <option value="ogg" data-short="OGG">OGG (Vorbis)</option>
+          <option value="opus" data-short="Opus">Opus</option>
+        </select>
+      </div>
+      <div class="field">
+        <label class="lbl" for="m-crf">Video quality <span class="val" id="m-crf-v"></span></label>
+        <input type="range" id="m-crf" min="18" max="38" value="26">
+      </div>
+      <div class="grid2">
+        <div class="field"><label class="lbl" for="m-res">Max height</label>
+          <select id="m-res">
+            <option value="0" selected>Original</option><option value="2160">2160p</option><option value="1080">1080p</option>
+            <option value="720">720p</option><option value="480">480p</option><option value="360">360p</option>
+          </select></div>
+        <div class="field"><label class="lbl" for="m-preset">Speed</label>
+          <select id="m-preset">
+            <option value="ultrafast">Fastest</option><option value="veryfast" selected>Fast</option><option value="medium">Thorough</option>
+          </select></div>
+        <div class="field"><label class="lbl" for="m-abr">Audio bitrate</label>
+          <select id="m-abr"><option>96k</option><option selected>128k</option><option>192k</option><option>256k</option><option>320k</option></select></div>
+      </div>
+      <label class="switch"><input type="checkbox" id="m-copy"><span>Change container only<small>Instant and lossless when the codec fits; re-encodes when it doesn’t.</small></span></label>
+      <p class="note"><span class="engine-mode" id="engine-mode"></span></p>
+    </section>
+
+    <section class="station" id="card-pdf">
+      <div class="st-head"><span class="st-no">02</span><h2>PDF</h2><span class="count" id="cnt-pdf">0</span></div>
+      <div class="field">
+        <span class="lbl">Do this</span>
+        <select id="p-action" aria-label="PDF action">
+          <option value="compress" data-short="Compress" selected>Compress</option>
+          <option value="images" data-short="Pages → images">Convert pages to images</option>
+          <option value="split" data-short="Split pages">Split into single pages</option>
+          <option value="merge" data-short="Merge all">Merge all into one PDF</option>
+        </select>
+      </div>
+      <div class="field" id="p-fmt-row">
+        <span class="lbl">Image format</span>
+        <select id="p-fmt" aria-label="Page image format"><option value="jpg" data-short="JPG" selected>JPG</option><option value="png" data-short="PNG">PNG</option><option value="webp" data-short="WebP">WebP</option></select>
+      </div>
+      <div class="field" id="p-dpi-row"><label class="lbl" for="p-dpi">Resolution</label>
+        <select id="p-dpi"><option value="72">72 DPI · screen, smallest</option><option value="96">96 DPI</option><option value="120" selected>120 DPI · balanced</option><option value="150">150 DPI</option><option value="200">200 DPI</option><option value="300">300 DPI · print</option></select>
+      </div>
+      <div class="field" id="p-q-row">
+        <label class="lbl" for="p-q">JPEG quality <span class="val" id="p-q-v"></span></label>
+        <input type="range" id="p-q" min="30" max="95" value="70">
+      </div>
+      <p class="note" id="p-note"></p>
+    </section>
+
+    <section class="station" id="card-image">
+      <div class="st-head"><span class="st-no">03</span><h2>Images</h2><span class="count" id="cnt-image">0</span></div>
+      <div class="field">
+        <span class="lbl">Images become</span>
+        <select id="i-fmt" aria-label="Image output format">
+          <option value="jpg" data-short="JPG" selected>JPG</option>
+          <option value="png" data-short="PNG">PNG</option>
+          <option value="webp" data-short="WebP">WebP</option>
+          <option value="pdf-each" data-short="PDF · each">PDF (one per image)</option>
+          <option value="pdf-one" data-short="PDF · one file">PDF (all in one file)</option>
+        </select>
+      </div>
+      <div class="field"><label class="lbl" for="i-max">Longest side</label>
+        <select id="i-max">
+          <option value="0" selected>Keep original</option><option value="3840">3840 px · 4K</option><option value="2560">2560 px</option>
+          <option value="1920">1920 px · Full HD</option><option value="1280">1280 px</option><option value="800">800 px · web thumbnail</option>
+        </select>
+      </div>
+      <div class="field">
+        <label class="lbl" for="i-q">Quality <span class="val" id="i-q-v"></span></label>
+        <input type="range" id="i-q" min="30" max="100" value="85">
+      </div>
+      <p class="note">Reads JPG, PNG, WebP, GIF (first frame), BMP, AVIF and SVG. HEIC works only where the browser supports it.</p>
+    </section>
+  </div>
+
+  <section class="queue empty" id="queue">
+    <div class="queue-head">
+      <div class="section-label">Queue</div>
+      <div class="acts">
+        <button id="zipBtn" type="button" disabled>↓ Download all (ZIP)</button>
+        <button id="clearBtn" class="ghost" type="button">Clear</button>
+      </div>
+    </div>
+    <div class="batch-outs" id="batchOuts" hidden></div>
+    <div class="empty-q">The queue is empty. Feed the hopper ↑</div>
+    <ol id="list"></ol>
+  </section>
+
+  <div class="content">
+{{content}}
+  </div>
+
+  <footer>
+    <span>Built on FFmpeg, pdf.js, pdf-lib and JSZip, all served from this site.</span>
+    <span>No accounts · no tracking · no uploads · <a href="{{repoUrl}}">Source code</a> · <a href="/licenses/">Licences</a></span>
+  </footer>
+</div>
+
+<div class="dock" role="region" aria-label="Controls">
+  <div class="engine" id="engine" aria-live="polite">Ready.</div>
+  <div class="dock-ctl">
+    <label for="conc" title="Parallel media jobs"><span class="lbl-text">Parallel</span> <select id="conc"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+    <button id="pickDir" type="button" title="Write results straight into a folder you choose. Existing files are never overwritten.">Save to folder…</button>
+    <button id="resetBtn" class="ghost" type="button" title="Mark every file as waiting again">Reset</button>
+    <button id="stopBtn" type="button" hidden>Stop</button>
+  </div>
+  <button class="go" id="startBtn" type="button" disabled><span id="startLabel">Convert</span><span class="arrow" aria-hidden="true">→</span></button>
+</div>
+
+<script src="/app.js"></script>
+</body>
+</html>

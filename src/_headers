@@ -1,0 +1,14 @@
+# Response headers for Netlify / Cloudflare Pages (both read this file on deploy).
+# COOP + COEP turn on cross-origin isolation, which the multi-threaded ("turbo") video engine needs.
+# The CSP header repeats the one in index.html so it also covers web workers, and adds frame-ancestors.
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+  Cross-Origin-Resource-Policy: same-origin
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' blob:; img-src 'self' blob: data:; media-src 'self' blob:; font-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+
+/vendor/*
+  Cache-Control: public, max-age=31536000, immutable
+

@@ -1,0 +1,861 @@
+'use strict';
+// All libraries are self-hosted in ./vendor (installed via npm with integrity checks), so the
+// page never loads code from third parties. The Content-Security-Policy in index.html blocks
+// any network request to other hosts, which enforces "files never leave this device".
+// Absolute from the site root, so landing pages in sub-folders (/mov-to-mp4/) load the same files.
+const abs = (p) => new URL('/' + p, location.origin).href;
+const LIB = {
+  ffmpeg: '/vendor/ffmpeg/ffmpeg.js',
+  ffWorker: abs('vendor/ffmpeg/814.ffmpeg.js'),
+  coreJs: abs('vendor/ffmpeg/ffmpeg-core.js'),
+  // The engines are split in two at build time (Cloudflare Pages caps files at 25 MB) and
+  // joined back byte-for-byte here.
+  coreWasm: [abs('vendor/ffmpeg/ffmpeg-core.wasm.part1'), abs('vendor/ffmpeg/ffmpeg-core.wasm.part2')],
+  coreMtJs: abs('vendor/ffmpeg-mt/ffmpeg-core.js'),
+  coreMtWasm: [abs('vendor/ffmpeg-mt/ffmpeg-core.wasm.part1'), abs('vendor/ffmpeg-mt/ffmpeg-core.wasm.part2')],
+  coreMtWorker: abs('vendor/ffmpeg-mt/ffmpeg-core.worker.js'),
+  mediabunny: abs('vendor/mediabunny/mediabunny.min.mjs'),
+  pdfjs: abs('vendor/pdfjs/pdf.min.mjs'),
+  pdfjsWorker: abs('vendor/pdfjs/pdf.worker.min.mjs'),
+  pdflib: '/vendor/pdf-lib.min.js',
+  jszip: '/vendor/jszip.min.js',
+};
+const MAX_IMAGE_PIXELS = 50e6;   // larger images are scaled down so a huge file can't exhaust memory
+const MAX_PAGE_PIXELS = 16e6;    // same idea for rendered PDF pages
+// The multi-threaded ("turbo") engine needs SharedArrayBuffer, which browsers only allow when the
+// site is cross-origin isolated (COOP + COEP headers). Its memory is fixed at 1 GB per job, so big
+// files use the standard single-threaded engine, whose memory can grow.
+const CORES = navigator.hardwareConcurrency || 4;
+const CAN_TURBO = self.crossOriginIsolated === true && typeof SharedArrayBuffer !== 'undefined';
+const TURBO_MAX_INPUT = 700 * 1024 * 1024;
+const TURBO_THREADS = 4;
+let forceEngine = null; // 'mt' | 'st' | null, for testing and benchmarking
+
+const $ = (id) => document.getElementById(id);
+const AUDIO_EXT = ['mp3','wav','flac','m4a','aac','ogg','oga','opus','wma','aiff','aif','amr','ac3','alac','mka'];
+const VIDEO_EXT = ['mp4','m4v','mkv','mov','webm','avi','wmv','flv','mpg','mpeg','ts','mts','m2ts','3gp','ogv','vob','f4v','asf','rm','rmvb','divx'];
+const IMAGE_EXT = ['jpg','jpeg','png','webp','gif','bmp','avif','svg','ico','heic','heif','tif','tiff','jfif'];
+
+// ---------- state ----------
+let items = [];
+let batchOutputs = [];
+let nextId = 1;
+let running = false, stopRequested = false;
+let dirHandle = null;
+const usedNames = new Set();
+
+// ---------- helpers ----------
+const extOf = (n) => { const i = n.lastIndexOf('.'); return i > 0 ? n.slice(i + 1).toLowerCase() : ''; };
+const baseOf = (n) => { const i = n.lastIndexOf('.'); return i > 0 ? n.slice(0, i) : n; };
+const withSuffix = (name, k) => baseOf(name) + ' (' + k + ')' + (extOf(name) ? '.' + extOf(name) : '');
+function fmtSize(b) {
+  if (b < 1024) return b + ' B';
+  const u = ['KB','MB','GB','TB']; let i = -1;
+  do { b /= 1024; i++; } while (b >= 1024 && i < u.length - 1);
+  return b.toFixed(b < 10 ? 1 : 0) + ' ' + u[i];
+}
+function uniqueName(name) {
+  let n = name, k = 2;
+  while (usedNames.has(n.toLowerCase())) n = withSuffix(name, k++);
+  usedNames.add(n.toLowerCase());
+  return n;
+}
+const scripts = {};
+function loadScript(src) {
+  if (!scripts[src]) scripts[src] = new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = src; s.onload = res; s.onerror = () => { delete scripts[src]; rej(new Error('Could not load ' + src)); };
+    document.head.appendChild(s);
+  });
+  return scripts[src];
+}
+// Downloads one file, or several parts in parallel joined in order, into a blob: URL.
+async function fetchBlobURL(urls, type, onProg) {
+  urls = [].concat(urls);
+  const responses = await Promise.all(urls.map((u) => fetch(u)));
+  responses.forEach((r, i) => { if (!r.ok) throw new Error('Download failed: ' + urls[i]); });
+  const lengths = responses.map((r) => +r.headers.get('content-length') || 0);
+  const total = lengths.every(Boolean) ? lengths.reduce((a, b) => a + b, 0) : 0;
+  let got = 0;
+  const parts = await Promise.all(responses.map(async (res) => {
+    const reader = res.body.getReader(); const chunks = [];
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value); got += value.length;
+      if (onProg) onProg(got, total);
+    }
+    return new Blob(chunks);
+  }));
+  return URL.createObjectURL(new Blob(parts, { type }));
+}
+function classify(file) {
+  const e = extOf(file.name), t = file.type || '';
+  if (t === 'application/pdf' || e === 'pdf') return { kind: 'pdf', sub: 'pdf' };
+  if (t.startsWith('image/') || IMAGE_EXT.includes(e)) return { kind: 'image', sub: 'image' };
+  if (t.startsWith('audio/') || AUDIO_EXT.includes(e)) return { kind: 'media', sub: 'audio' };
+  if (t.startsWith('video/') || VIDEO_EXT.includes(e)) return { kind: 'media', sub: 'video' };
+  return null;
+}
+const setEngine = (msg) => { $('engine').textContent = msg || 'Ready.'; };
+
+// ---------- adding files ----------
+function addFiles(files) {
+  let skipped = 0;
+  for (const f of files) {
+    const c = classify(f);
+    if (!c) { skipped++; continue; }
+    items.push({ id: nextId++, file: f, kind: c.kind, sub: c.sub, status: 'queued', progress: 0, outputs: [], error: null });
+  }
+  renderList();
+  if (skipped) setEngine(skipped + ' file' + (skipped > 1 ? 's' : '') + ' skipped (unsupported type).');
+}
+async function readEntry(entry, out) {
+  if (entry.isFile) {
+    await new Promise((res) => entry.file((f) => { out.push(f); res(); }, res));
+  } else if (entry.isDirectory) {
+    const reader = entry.createReader();
+    for (;;) {
+      const batch = await new Promise((res) => reader.readEntries(res, () => res([])));
+      if (!batch.length) break;
+      for (const e of batch) await readEntry(e, out);
+    }
+  }
+}
+const hopper = $('drop');
+let dragDepth = 0;
+window.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth++; document.body.classList.add('dragging'); });
+window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', async (e) => {
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
+  const dtItems = [...(e.dataTransfer.items || [])];
+  const entries = dtItems.map((i) => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (entries.length) {
+    const out = [];
+    for (const en of entries) await readEntry(en, out);
+    addFiles(out);
+  } else addFiles([...e.dataTransfer.files]);
+});
+$('pickFiles').onclick = () => $('fileInput').click();
+$('pickFolder').onclick = () => $('folderInput').click();
+hopper.addEventListener('click', (e) => { if (e.target === hopper || e.target.closest('.hopper-art, .hopper-title')) $('fileInput').click(); });
+$('fileInput').onchange = (e) => { addFiles([...e.target.files]); e.target.value = ''; };
+$('folderInput').onchange = (e) => { addFiles([...e.target.files]); e.target.value = ''; };
+
+// ---------- settings UI ----------
+function bindRange(id, fmt) { const el = $(id), v = $(id + '-v'); const f = () => v.textContent = fmt(+el.value); el.addEventListener('input', f); f(); }
+bindRange('m-crf', (v) => v <= 21 ? 'High · ' + v : v <= 28 ? 'Good · ' + v : 'Small · ' + v);
+bindRange('p-q', (v) => v + '%');
+bindRange('i-q', (v) => v + '%');
+
+// Turn a <select> into a row of chips. The select stays the source of truth.
+function chipify(id) {
+  const sel = $(id);
+  const wrap = document.createElement('div'); wrap.className = 'chips'; wrap.setAttribute('role', 'radiogroup');
+  wrap.setAttribute('aria-label', sel.getAttribute('aria-label') || id);
+  const addOpt = (opt, parent) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'chip';
+    b.textContent = opt.dataset.short || opt.textContent; b.title = opt.textContent;
+    b.setAttribute('role', 'radio'); b.dataset.value = opt.value;
+    b.onclick = () => { sel.value = opt.value; sel.dispatchEvent(new Event('change')); };
+    parent.appendChild(b);
+  };
+  for (const child of sel.children) {
+    if (child.tagName === 'OPTGROUP') {
+      const g = document.createElement('div'); g.className = 'chip-group';
+      const l = document.createElement('span'); l.className = 'chip-label'; l.textContent = child.label; g.appendChild(l);
+      [...child.children].forEach((o) => addOpt(o, g));
+      wrap.appendChild(g);
+    } else addOpt(child, wrap);
+  }
+  const sync = () => wrap.querySelectorAll('.chip').forEach((c) => { const on = c.dataset.value === sel.value; c.classList.toggle('on', on); c.setAttribute('aria-checked', on); });
+  sel.addEventListener('change', sync); sync();
+  sel.classList.add('sr-only'); sel.tabIndex = -1;
+  sel.after(wrap);
+}
+['m-video', 'm-audio', 'p-action', 'i-fmt', 'p-fmt'].forEach(chipify);
+
+function syncPdfUI() {
+  const a = $('p-action').value;
+  $('p-fmt-row').hidden = a !== 'images';
+  $('p-dpi-row').hidden = !(a === 'images' || a === 'compress');
+  $('p-q-row').hidden = !(a === 'compress' || (a === 'images' && $('p-fmt').value !== 'png'));
+  $('p-note').textContent = {
+    compress: 'Re-renders every page as an image. Big savings on scanned or image-heavy PDFs, but the text stops being selectable.',
+    images: 'Makes one image per page.',
+    split: 'Makes one PDF per page, with no quality loss.',
+    merge: 'Joins the PDFs in the order they appear in the queue.',
+  }[a];
+}
+$('p-action').addEventListener('change', syncPdfUI); $('p-fmt').addEventListener('change', syncPdfUI); syncPdfUI();
+
+// Landing pages (e.g. /pdf-to-png/) preselect their conversion via <body data-preset='{"id":"value"}'>.
+(function applyPreset() {
+  let preset = {};
+  try { preset = JSON.parse(document.body.dataset.preset || '{}'); } catch (e) { return; }
+  for (const [id, value] of Object.entries(preset)) {
+    const el = $(id); if (!el) continue;
+    if (el.type === 'checkbox') { el.checked = !!value; el.dispatchEvent(new Event('change')); }
+    else { el.value = String(value); el.dispatchEvent(new Event(el.type === 'range' ? 'input' : 'change')); }
+  }
+})();
+// Turbo uses 4 threads per video; on machines with 8+ cores, two videos at once uses the rest.
+$('conc').value = String(CAN_TURBO ? (CORES >= 8 ? 2 : 1) : Math.max(1, Math.min(2, Math.floor(CORES / 2))));
+$('engine-mode').textContent = 'MP4, MOV, MKV, WebM and M4A are encoded by your browser’s built-in, often hardware-accelerated encoders. MP3, WAV, FLAC, OGG, Opus and GIF use FFmpeg' + (CAN_TURBO ? ' in turbo mode' : '') + ' (about 31 MB, loaded the first time it’s needed).';
+$('engine-mode').classList.add('turbo');
+
+if (!('showDirectoryPicker' in window)) $('pickDir').hidden = true;
+$('pickDir').onclick = async () => {
+  try {
+    dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+    $('pickDir').textContent = '→ ' + dirHandle.name;
+    $('pickDir').title = 'Results are saved straight into “' + dirHandle.name + '”. Existing files are never overwritten.';
+    $('pickDir').classList.add('on');
+  } catch (e) { /* cancelled */ }
+};
+
+function settings() {
+  return {
+    mVideo: $('m-video').value, mAudio: $('m-audio').value, res: +$('m-res').value, crf: +$('m-crf').value,
+    preset: $('m-preset').value, abr: $('m-abr').value, copy: $('m-copy').checked,
+    pAction: $('p-action').value, pFmt: $('p-fmt').value, dpi: +$('p-dpi').value, pQ: +$('p-q').value / 100,
+    iFmt: $('i-fmt').value, iMax: +$('i-max').value, iQ: +$('i-q').value / 100,
+    conc: +$('conc').value,
+  };
+}
+
+// ---------- rendering ----------
+const STATUS_TEXT = { queued: 'Waiting', running: 'Working', done: 'Done', error: 'Failed', cancelled: 'Stopped' };
+function renderList() {
+  const list = $('list');
+  list.innerHTML = '';
+  $('queue').classList.toggle('empty', !items.length);
+  items.forEach((it, idx) => {
+    const row = document.createElement('li'); row.className = 'ticket'; row.dataset.kind = it.sub;
+    row.innerHTML = '<span class="t-no"></span>' +
+      '<div class="t-main"><div class="t-name"></div><div class="t-meta"><span class="t-kind"></span><span class="t-size"></span></div></div>' +
+      '<div class="t-state"><span class="t-status"></span><div class="t-bar"><i></i></div></div>' +
+      '<button class="t-rm" type="button" aria-label="Remove">✕</button><div class="t-outs"></div>';
+    row.querySelector('.t-no').textContent = String(idx + 1).padStart(2, '0');
+    const nm = row.querySelector('.t-name');
+    nm.textContent = it.file.webkitRelativePath || it.file.name; nm.title = it.file.name;
+    row.querySelector('.t-kind').textContent = it.sub;
+    row.querySelector('.t-size').textContent = fmtSize(it.file.size);
+    row.querySelector('.t-rm').onclick = () => { if (it.status === 'running') return; items = items.filter((x) => x !== it); renderList(); };
+    it.el = row;
+    list.appendChild(row);
+    updateRow(it);
+  });
+  updateCounts();
+}
+function linkFor(out) {
+  if (out.saved) { const s = document.createElement('span'); s.className = 'out saved'; s.textContent = '✓ ' + out.name + ' · ' + fmtSize(out.size); s.title = 'Saved to your folder'; return s; }
+  const a = document.createElement('a'); a.className = 'out';
+  if (!out.url) out.url = URL.createObjectURL(out.blob);
+  a.href = out.url; a.download = out.name; a.textContent = '↓ ' + out.name + ' · ' + fmtSize(out.size);
+  return a;
+}
+function updateRow(it) {
+  const row = it.el; if (!row) return;
+  row.dataset.status = it.status;
+  const st = row.querySelector('.t-status');
+  let txt = STATUS_TEXT[it.status];
+  if (it.status === 'running' && it.progress > 0) txt = Math.round(it.progress * 100) + '%';
+  if (it.status === 'done' && it.note) txt = it.note;
+  st.textContent = txt; st.title = txt;
+  row.querySelector('.t-bar > i').style.width = (it.status === 'done' ? 100 : Math.round(it.progress * 100)) + '%';
+  row.querySelector('.t-rm').disabled = it.status === 'running';
+  const outs = row.querySelector('.t-outs');
+  if (outs.childElementCount !== Math.min(it.outputs.length, 41)) {
+    outs.innerHTML = '';
+    it.outputs.slice(0, 40).forEach((o) => outs.appendChild(linkFor(o)));
+    if (it.outputs.length > 40) { const s = document.createElement('span'); s.className = 'out more'; s.textContent = '+ ' + (it.outputs.length - 40) + ' more in the ZIP'; outs.appendChild(s); }
+  }
+  let ed = row.querySelector('.t-err');
+  if (it.status === 'error' && it.error) {
+    if (!ed) { ed = document.createElement('pre'); ed.className = 't-err'; row.appendChild(ed); }
+    ed.textContent = it.error;
+  } else if (ed) ed.remove();
+}
+function renderBatch() {
+  const box = $('batchOuts'); box.innerHTML = '';
+  box.hidden = !batchOutputs.length;
+  if (!batchOutputs.length) return;
+  const label = document.createElement('span'); label.className = 'batch-label'; label.textContent = 'Combined'; box.appendChild(label);
+  batchOutputs.forEach((o) => box.appendChild(linkFor(o)));
+}
+function allOutputs() { return batchOutputs.concat(...items.map((i) => i.outputs)); }
+function updateCounts() {
+  const c = { media: 0, pdf: 0, image: 0 };
+  items.forEach((i) => c[i.kind]++);
+  for (const k in c) { $('cnt-' + k).textContent = c[k]; $('card-' + k).classList.toggle('idle', items.length > 0 && !c[k]); }
+  const done = items.filter((i) => i.status === 'done').length;
+  const failed = items.filter((i) => i.status === 'error').length;
+  const total = items.reduce((s, i) => s + i.file.size, 0);
+  const outTotal = allOutputs().reduce((s, o) => s + o.size, 0);
+  $('stat-files').textContent = items.length;
+  $('stat-size').textContent = items.length ? fmtSize(total) : '—';
+  $('stat-done').textContent = done + (failed ? ' · ' + failed + ' failed' : '');
+  $('stat-out').textContent = outTotal ? fmtSize(outTotal) : '—';
+  const pending = items.filter((i) => i.status !== 'done').length;
+  $('startBtn').disabled = running || !pending;
+  $('startLabel').textContent = running ? 'Converting…' : pending ? 'Convert ' + pending + ' file' + (pending > 1 ? 's' : '') : 'Convert';
+  $('stopBtn').hidden = !running;
+  $('resetBtn').disabled = running || !items.length;
+  $('clearBtn').disabled = running || !items.length;
+  $('zipBtn').disabled = running || !allOutputs().some((o) => o.blob);
+  document.body.classList.toggle('running', running);
+}
+
+// ---------- output ----------
+// Find a name that doesn't already exist in the chosen folder, so nothing is ever overwritten.
+async function freeNameInDir(name) {
+  for (let k = 1; ; k++) {
+    const n = k === 1 ? name : withSuffix(name, k);
+    try { await dirHandle.getFileHandle(n); }
+    catch (e) {
+      if (e.name === 'NotFoundError') return n;
+      if (e.name !== 'TypeMismatchError') throw e; // a folder has this name: try the next one
+    }
+  }
+}
+async function emit(item, name, blob) {
+  name = uniqueName(name);
+  const out = { name, size: blob.size, blob };
+  if (dirHandle) {
+    out.name = await freeNameInDir(name);
+    const fh = await dirHandle.getFileHandle(out.name, { create: true });
+    const w = await fh.createWritable(); await w.write(blob); await w.close();
+    out.saved = true; out.blob = null;
+  }
+  if (item) { item.outputs.push(out); updateRow(item); } else { batchOutputs.push(out); renderBatch(); }
+  updateCounts();
+}
+
+// ---------- media engine (ffmpeg.wasm) ----------
+const engineURLs = {}, enginePromises = {};
+const ENGINE_NAME = { mt: 'turbo engine', st: 'media engine' };
+function loadMediaEngine(mode) {
+  if (!enginePromises[mode]) enginePromises[mode] = (async () => {
+    const label = 'Loading the ' + ENGINE_NAME[mode] + '…';
+    setEngine(label);
+    await loadScript(LIB.ffmpeg);
+    const wasmURL = await fetchBlobURL(mode === 'mt' ? LIB.coreMtWasm : LIB.coreWasm, 'application/wasm',
+      (g, t) => setEngine(label + ' ' + (t ? Math.round(Math.min(1, g / t) * 100) + '%' : fmtSize(g))));
+    engineURLs[mode] = mode === 'mt'
+      ? { classWorkerURL: LIB.ffWorker, coreURL: LIB.coreMtJs, wasmURL, workerURL: LIB.coreMtWorker }
+      : { classWorkerURL: LIB.ffWorker, coreURL: LIB.coreJs, wasmURL };
+  })().catch((e) => { delete enginePromises[mode]; throw e; });
+  return enginePromises[mode];
+}
+class Slot {
+  constructor() { this.ff = null; this.mode = null; this.onLog = null; }
+  async ensure(mode) {
+    if (this.ff && this.mode !== mode) this.kill();
+    if (!this.ff) {
+      await loadMediaEngine(mode);
+      const ff = new FFmpegWASM.FFmpeg();
+      ff.on('log', ({ message }) => this.onLog && this.onLog(message));
+      await ff.load(engineURLs[mode]);
+      this.ff = ff; this.mode = mode;
+    }
+    return this.ff;
+  }
+  kill() { try { this.ff && this.ff.terminate(); } catch (e) {} this.ff = null; this.mode = null; }
+}
+function engineFor(it, s) {
+  if (forceEngine) return forceEngine;
+  return CAN_TURBO && it.file.size < TURBO_MAX_INPUT ? 'mt' : 'st';
+}
+const slots = [];
+const parseTime = (s) => { const m = /(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(s); return m ? (+m[1]) * 3600 + (+m[2]) * 60 + parseFloat(m[3]) : 0; };
+
+// ---------- which encoder handles which format ----------
+// H.264, AAC and VP9 output is produced by the browser's own encoders (WebCodecs, driven by
+// Mediabunny). The browser vendor licenses those codecs, so BatchConv never runs x264 or
+// FFmpeg's AAC encoder. FFmpeg only produces royalty-free formats (MP3, WAV, FLAC, OGG, GIF)
+// and decodes old formats the browser can't read (AVI, WMV, FLV, …).
+// Opus also goes to the browser: the FFmpeg build's libopus crashes on stereo input.
+const BROWSER_TARGETS = new Set(['mp4', 'mov', 'mkv', 'webm', 'm4a', 'opus']);
+class UnreadableInput extends Error {}
+let MB = null;
+async function loadMediabunny() { if (!MB) MB = await import(LIB.mediabunny); return MB; }
+const activeConversions = new Set();
+const bitsPerSecond = (abr) => parseInt(abr, 10) * 1000;
+function qualityFor(crf) {
+  const M = MB;
+  return crf <= 21 ? M.QUALITY_VERY_HIGH : crf <= 26 ? M.QUALITY_HIGH : crf <= 30 ? M.QUALITY_MEDIUM : crf <= 34 ? M.QUALITY_LOW : M.QUALITY_VERY_LOW;
+}
+
+// Convert with the browser's built-in codecs. Throws UnreadableInput when the browser can't read
+// or decode the file, so the caller can let FFmpeg decode it first.
+async function browserConvert(it, file, target, s, progressFrom = 0) {
+  const M = await loadMediabunny();
+  const audioOnly = target === 'm4a' || target === 'opus';
+  const vcodec = target === 'webm' ? 'vp9' : 'avc';
+  const acodec = target === 'webm' || target === 'opus' ? 'opus' : 'aac';
+  if (!audioOnly && !(await M.canEncodeVideo(vcodec))) {
+    throw new Error('This browser has no built-in ' + (vcodec === 'avc' ? 'H.264' : 'VP9') + ' encoder. Use Chrome, Edge or Safari, or pick another output format.');
+  }
+  if (!(await M.canEncodeAudio(acodec))) {
+    throw new Error('This browser has no built-in ' + (acodec === 'aac' ? 'AAC' : 'Opus') + ' audio encoder. Use Chrome, Edge or Safari, or pick another output format.');
+  }
+  const input = new M.Input({ source: new M.BlobSource(file), formats: M.ALL_FORMATS });
+  try {
+    let conv;
+    try {
+      const format = {
+        mp4: () => new M.Mp4OutputFormat({ fastStart: 'in-memory' }),
+        m4a: () => new M.Mp4OutputFormat({ fastStart: 'in-memory' }),
+        mov: () => new M.MovOutputFormat({ fastStart: 'in-memory' }),
+        mkv: () => new M.MkvOutputFormat(),
+        webm: () => new M.WebMOutputFormat(),
+        opus: () => new M.OggOutputFormat(),
+      }[target]();
+      const output = new M.Output({ format, target: new M.BufferTarget() });
+      conv = await M.Conversion.init({
+        input, output, showWarnings: false, tracks: 'primary',
+        // "Container only": copy streams when they fit, transcode only what doesn't. Otherwise always re-encode.
+        copy: s.copy ? { mode: 'preferred' } : false,
+        // In container-only mode pass just the codec: any quality/size setting would force a re-encode.
+        video: audioOnly ? { discard: true } : s.copy ? { codec: vcodec } : (track) => {
+          const o = { codec: vcodec, quality: qualityFor(s.crf),
+            hardwareAcceleration: s.preset === 'ultrafast' ? 'prefer-hardware' : s.preset === 'medium' ? 'prefer-software' : 'no-preference' };
+          if (s.res && track.displayHeight > s.res) o.height = s.res; // never upscale
+          return o;
+        },
+        audio: s.copy ? { codec: acodec }
+          : { codec: acodec, bitrate: bitsPerSecond(s.abr), ...(acodec === 'opus' ? { sampleRate: 48000 } : {}) },
+      });
+    } catch (e) {
+      throw new UnreadableInput(e.message || String(e)); // container the browser can't parse
+    }
+    const undecodable = conv.discardedTracks.filter((d) => d.reason === 'undecodable_source_codec' || d.reason === 'unknown_source_codec');
+    const lostVideo = !audioOnly && undecodable.some((d) => d.track.type === 'video');
+    const lostAudio = undecodable.some((d) => d.track.type === 'audio');
+    if (lostVideo || lostAudio) throw new UnreadableInput('codec not supported by this browser');
+    if (!conv.isValid) {
+      throw new Error(audioOnly ? 'This file has no audio track.' : 'This file has no video or audio track the browser can use.');
+    }
+    conv.onProgress = (p) => { it.progress = Math.min(0.99, progressFrom + p * (1 - progressFrom)); updateRow(it); };
+    activeConversions.add(conv);
+    try { await conv.execute(); } finally { activeConversions.delete(conv); }
+    return new Blob([conv.output.target.buffer], { type: mimeFor(target) });
+  } finally {
+    input.dispose();
+  }
+}
+
+// ---------- FFmpeg ----------
+function mediaArgs(target, s, isVideo) {
+  const a = [];
+  const th = String(s.threads || 1);
+  if (target === 'intermediate-video') {
+    // Near-lossless royalty-free intermediate for old formats: FFmpeg decodes, the browser encodes.
+    return { ext: 'mkv', args: ['-map', '0:v:0', '-map', '0:a:0?', '-fps_mode', 'vfr',
+      '-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '8', '-b:v', '40M', '-crf', '4', '-qmin', '0', '-qmax', '16', '-threads', th,
+      '-c:a', 'pcm_s16le'] };
+  }
+  if (target === 'intermediate-audio') return { ext: 'wav', args: ['-vn', '-c:a', 'pcm_s16le'] };
+  const audioOnly = ['mp3', 'wav', 'flac', 'ogg'].includes(target);
+  if (s.copy && ['mp3', 'ogg'].includes(target)) {
+    return { args: ['-vn', '-map', '0:a:0', '-c', 'copy'], ext: target };
+  }
+  if (audioOnly) {
+    a.push('-vn', '-map_metadata', '0');
+    switch (target) {
+      case 'mp3': a.push('-c:a', 'libmp3lame', '-b:a', s.abr); break;
+      case 'wav': a.push('-c:a', 'pcm_s16le'); break;
+      case 'flac': a.push('-c:a', 'flac'); break;
+      // Vorbis quality scale instead of a fixed bitrate: a fixed 128k+ fails on low-rate mono input.
+      case 'ogg': a.push('-c:a', 'libvorbis', '-q:a', String({ 96: 3, 128: 4, 192: 6, 256: 7, 320: 8 }[parseInt(s.abr, 10)] || 4)); break;
+    }
+    return { args: a, ext: target };
+  }
+  if (target === 'gif') {
+    const h = s.res || 480;
+    a.push('-vf', "fps=12,scale=-2:'min(ih," + h + ")':flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer", '-an', '-loop', '0');
+    return { args: a, ext: 'gif' };
+  }
+  throw new Error('No FFmpeg recipe for ' + target);
+}
+function friendlyError(log) {
+  if (/does not contain any stream|matches no streams/.test(log)) return 'This file has no stream of the kind needed (for example, a video with no audio track).';
+  if (/Invalid data found when processing input/.test(log)) return 'The file is damaged or not a media format FFmpeg can read.';
+  if (/memory access out of bounds|Cannot enlarge memory|out of memory/i.test(log)) return 'Ran out of memory. Try 1 parallel job, or close other tabs.';
+  return null;
+}
+// Runs one FFmpeg job and returns the output as a Blob.
+async function runFFmpeg(slot, it, s, target, progressTo = 1) {
+  const ff = await slot.ensure(s.engine);
+  const { args, ext } = mediaArgs(target, s, it.sub === 'video');
+  const dir = '/in' + it.id;
+  const outPath = '/out' + it.id + '.' + ext;
+  let duration = 0; const tail = [];
+  let lastLog = Date.now(), stalled = false, watchdog = null;
+  if (s.engine === 'mt') {
+    // Safety net: if turbo goes silent for 20 s, assume a thread deadlock and abort.
+    // The caller then retries the file on the standard engine.
+    watchdog = setInterval(() => {
+      if (Date.now() - lastLog > 20000) { stalled = true; clearInterval(watchdog); slot.kill(); }
+    }, 2000);
+  }
+  slot.onLog = (m) => {
+    lastLog = Date.now();
+    tail.push(m); if (tail.length > 30) tail.shift();
+    if (!duration) { const d = /Duration:\s*(\d+:\d+:\d+(?:\.\d+)?)/.exec(m); if (d) duration = parseTime(d[1]); }
+    const t = /time=\s*(\d+:\d+:\d+(?:\.\d+)?)/.exec(m);
+    if (t && duration) { it.progress = Math.min(0.99, progressTo * parseTime(t[1]) / duration); updateRow(it); }
+  };
+  await ff.createDir(dir);
+  let inPath, mounted = false;
+  // WORKERFS reads the file straight from disk instead of copying it into memory.
+  try { mounted = await ff.mount('WORKERFS', { files: [it.file] }, dir); } catch (e) { mounted = false; }
+  if (mounted) inPath = dir + '/' + it.file.name;
+  else { inPath = dir + '/input.' + (extOf(it.file.name) || 'bin'); await ff.writeFile(inPath, new Uint8Array(await it.file.arrayBuffer())); }
+  const pre = s.engine === 'mt' ? ['-threads', '1', '-filter_threads', '1'] : [];
+  try {
+    let ret;
+    try { ret = await ff.exec(['-hide_banner', '-nostdin', '-y', ...pre, '-i', inPath, ...args, outPath]); }
+    catch (e) { if (stalled) throw new Error('Turbo engine stalled'); throw e; }
+    if (ret !== 0) {
+      const log = tail.filter((l) => !/^\s*(frame=|size=)/.test(l) && !/^Aborted/.test(l)).slice(-8).join('\n');
+      const nice = friendlyError(log);
+      throw new Error(nice ? nice + '\n\n' + log : (log || 'Conversion failed'));
+    }
+    const data = await ff.readFile(outPath);
+    try { await ff.deleteFile(outPath); } catch (e) {}
+    return new Blob([data], { type: mimeFor(ext) });
+  } finally {
+    clearInterval(watchdog);
+    slot.onLog = null;
+    if (slot.ff === ff) { // skip if the engine was killed (stop or stall): nothing left to clean up
+      try { if (mounted) await ff.unmount(dir); else await ff.deleteFile(inPath); } catch (e) {}
+      try { await ff.deleteDir(dir); } catch (e) {}
+    }
+  }
+}
+// FFmpeg with the two automatic retries: container-copy that doesn't fit -> re-encode,
+// and turbo failure -> standard engine.
+async function ffmpegJob(slot, it, s, target, threads, progressTo = 1) {
+  const mode = engineFor(it, s);
+  const attempt = async (engine) => {
+    const opts = { ...s, engine, threads: engine === 'mt' ? threads : 1 };
+    try { return await runFFmpeg(slot, it, opts, target, progressTo); }
+    catch (e) {
+      if (!opts.copy || stopRequested || target.startsWith('intermediate')) throw e;
+      slot.kill(); it.progress = 0; updateRow(it);
+      const blob = await runFFmpeg(slot, it, { ...opts, copy: false }, target, progressTo);
+      it.note = 'Done · re-encoded (codec didn’t fit the new container)';
+      return blob;
+    }
+  };
+  try { return await attempt(mode); }
+  catch (e) {
+    // Turbo has a fixed 1 GB of memory and a few known crashes. Retry once on the standard engine.
+    if (mode !== 'mt' || stopRequested) throw e;
+    slot.kill(); it.progress = 0; updateRow(it);
+    setEngine('Retrying ' + it.file.name + ' on the standard engine…');
+    const blob = await attempt('st');
+    it.note = it.note || 'Done · used the standard engine';
+    return blob;
+  }
+}
+async function convertMediaItem(slot, it, s, threads) {
+  const target = it.sub === 'video' ? s.mVideo : s.mAudio;
+  const name = baseOf(it.file.name) + '.' + target;
+  if (!BROWSER_TARGETS.has(target)) {
+    await emit(it, name, await ffmpegJob(slot, it, s, target, threads));
+    return;
+  }
+  try {
+    await emit(it, name, await browserConvert(it, it.file, target, s));
+  } catch (e) {
+    if (!(e instanceof UnreadableInput) || stopRequested) throw e;
+    // The browser can't read this file (AVI, WMV, FLV, old codecs…). FFmpeg decodes it into a
+    // near-lossless royalty-free intermediate, then the browser encodes the final file.
+    setEngine('Old format: FFmpeg decodes ' + it.file.name + ', your browser encodes it…');
+    const kind = target === 'm4a' || target === 'opus' || it.sub === 'audio' ? 'intermediate-audio' : 'intermediate-video';
+    const mid = await ffmpegJob(slot, it, { ...s, copy: false }, kind, threads, 0.5);
+    if (stopRequested) return;
+    const midFile = new File([mid], 'intermediate.' + (kind === 'intermediate-video' ? 'mkv' : 'wav'), { type: mid.type });
+    try {
+      await emit(it, name, await browserConvert(it, midFile, target, { ...s, copy: false }, 0.5));
+    } catch (e2) {
+      if (e2 instanceof UnreadableInput) throw new Error('This file couldn’t be decoded (' + e.message + ').');
+      throw e2;
+    }
+    it.note = 'Done · decoded by FFmpeg, encoded by your browser';
+  }
+}
+function mimeFor(ext) {
+  return ({ mp4: 'video/mp4', webm: 'video/webm', mkv: 'video/x-matroska', mov: 'video/quicktime', gif: 'image/gif', mp3: 'audio/mpeg',
+    m4a: 'audio/mp4', wav: 'audio/wav', flac: 'audio/flac', ogg: 'audio/ogg', opus: 'audio/ogg', pdf: 'application/pdf',
+    jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' })[ext] || 'application/octet-stream';
+}
+async function runMediaPool(list, s) {
+  // Browser encoders are hardware-accelerated and FFmpeg turbo jobs reserve 1 GB each, so cap at 2 (turbo) or the setting.
+  const n = Math.min(CAN_TURBO ? Math.min(2, s.conc) : s.conc, list.length);
+  while (slots.length < n) slots.push(new Slot());
+  let idx = 0;
+  // Measured: the turbo build (core-mt 0.12.10) crashes with "function signature mismatch" when
+  // an encoder uses more than 4 threads. Decoding and filtering stay single-threaded (see runFFmpeg).
+  const threads = Math.max(1, Math.min(TURBO_THREADS, Math.floor(CORES / n)));
+  setEngine('Converting media · ' + n + ' job' + (n > 1 ? 's' : '') + ' at a time');
+  await Promise.all(slots.slice(0, n).map(async (slot) => {
+    while (!stopRequested && idx < list.length) {
+      const it = list[idx++];
+      const ok = await guard(it, () => convertMediaItem(slot, it, s, threads));
+      // Recreate the engine after a failure or a very large file so its memory is released.
+      if (!ok || it.file.size > 500 * 1024 * 1024) slot.kill();
+    }
+  }));
+}
+
+// ---------- PDF ----------
+let pdfjsLib = null;
+async function loadPdfLibs(needRender) {
+  await loadScript(LIB.pdflib);
+  if (needRender && !pdfjsLib) {
+    pdfjsLib = await import(LIB.pdfjs);
+    pdfjsLib.GlobalWorkerOptions.workerSrc = LIB.pdfjsWorker;
+  }
+}
+// isEvalSupported:false closes off the code-execution path behind CVE-2024-4367 even if a
+// future pdf.js regresses; the vendored 4.10.38 is already patched.
+const openPdf = (bytes) => pdfjsLib.getDocument({ data: bytes, isEvalSupported: false, enableXfa: false }).promise;
+function canvasToBlob(c, type, q) { return new Promise((r) => c.toBlob(r, type, q)); }
+async function renderPage(page, dpi, type, q) {
+  let scale = dpi / 72;
+  const base = page.getViewport({ scale: 1 });
+  if (base.width * base.height * scale * scale > MAX_PAGE_PIXELS) scale = Math.sqrt(MAX_PAGE_PIXELS / (base.width * base.height));
+  const vp = page.getViewport({ scale });
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+  await page.render({ canvasContext: ctx, viewport: vp }).promise;
+  const blob = await canvasToBlob(c, type, q);
+  c.width = c.height = 0;
+  return { blob, w: base.width, h: base.height };
+}
+const pad = (n, w) => String(n).padStart(w, '0');
+async function processPdf(it, s) {
+  const bytes = new Uint8Array(await it.file.arrayBuffer());
+  const name = baseOf(it.file.name);
+  if (s.pAction === 'split') {
+    const src = await PDFLib.PDFDocument.load(bytes, { ignoreEncryption: true });
+    const n = src.getPageCount(), w = String(n).length;
+    for (let i = 0; i < n && !stopRequested; i++) {
+      const d = await PDFLib.PDFDocument.create();
+      const [p] = await d.copyPages(src, [i]); d.addPage(p);
+      await emit(it, name + '-p' + pad(i + 1, w) + '.pdf', new Blob([await d.save()], { type: 'application/pdf' }));
+      it.progress = (i + 1) / n; updateRow(it);
+    }
+    return;
+  }
+  const doc = await openPdf(bytes);
+  const n = doc.numPages, w = String(n).length;
+  try {
+    if (s.pAction === 'images') {
+      const type = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }[s.pFmt];
+      for (let i = 1; i <= n && !stopRequested; i++) {
+        const page = await doc.getPage(i);
+        const { blob } = await renderPage(page, s.dpi, type, s.pQ);
+        page.cleanup();
+        const ext = blob.type === 'image/webp' ? 'webp' : blob.type === 'image/png' ? 'png' : 'jpg';
+        await emit(it, name + '-p' + pad(i, w) + '.' + ext, blob);
+        it.progress = i / n; updateRow(it);
+      }
+    } else {
+      const out = await PDFLib.PDFDocument.create();
+      for (let i = 1; i <= n && !stopRequested; i++) {
+        const page = await doc.getPage(i);
+        const { blob, w: pw, h: ph } = await renderPage(page, s.dpi, 'image/jpeg', s.pQ);
+        page.cleanup();
+        const img = await out.embedJpg(new Uint8Array(await blob.arrayBuffer()));
+        out.addPage([pw, ph]).drawImage(img, { x: 0, y: 0, width: pw, height: ph });
+        it.progress = i / n; updateRow(it);
+      }
+      if (stopRequested) return;
+      const blob = new Blob([await out.save({ useObjectStreams: true })], { type: 'application/pdf' });
+      if (blob.size >= it.file.size) {
+        it.note = 'Already small · original kept';
+        await emit(it, name + '-compressed.pdf', it.file);
+      } else {
+        it.note = fmtSize(it.file.size) + ' → ' + fmtSize(blob.size) + ' (−' + Math.round((1 - blob.size / it.file.size) * 100) + '%)';
+        await emit(it, name + '-compressed.pdf', blob);
+      }
+    }
+  } finally { doc.destroy(); }
+}
+async function mergePdfs(list) {
+  const out = await PDFLib.PDFDocument.create();
+  for (const it of list) {
+    if (stopRequested) { it.status = 'cancelled'; updateRow(it); continue; }
+    it.status = 'running'; it.progress = 0; updateRow(it);
+    try {
+      const src = await PDFLib.PDFDocument.load(new Uint8Array(await it.file.arrayBuffer()), { ignoreEncryption: true });
+      const pages = await out.copyPages(src, src.getPageIndices());
+      pages.forEach((p) => out.addPage(p));
+      it.status = 'done'; it.note = 'Merged · ' + pages.length + ' page' + (pages.length > 1 ? 's' : '');
+    } catch (e) { it.status = 'error'; it.error = String(e.message || e); }
+    updateRow(it); updateCounts();
+  }
+  if (stopRequested || !out.getPageCount()) return;
+  await emit(null, 'merged.pdf', new Blob([await out.save({ useObjectStreams: true })], { type: 'application/pdf' }));
+}
+
+// ---------- images ----------
+async function decodeImage(file) {
+  try { return await createImageBitmap(file); }
+  catch (e) {
+    const url = URL.createObjectURL(file);
+    try { const img = new Image(); img.src = url; await img.decode(); return img; }
+    catch (e2) { throw new Error('This browser cannot read this image format.'); }
+    finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+  }
+}
+async function imageToCanvasBlob(file, s, type, it) {
+  const img = await decodeImage(file);
+  let w = img.width || img.naturalWidth, h = img.height || img.naturalHeight;
+  if (!w || !h) { w = 1024; h = 1024; }
+  if (s.iMax && Math.max(w, h) > s.iMax) { const k = s.iMax / Math.max(w, h); w = Math.round(w * k); h = Math.round(h * k); }
+  if (w * h > MAX_IMAGE_PIXELS) {
+    const k = Math.sqrt(MAX_IMAGE_PIXELS / (w * h)); w = Math.floor(w * k); h = Math.floor(h * k);
+    if (it) it.note = 'Done · scaled to ' + w + '×' + h + ' (50 MP limit)';
+  }
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  if (type === 'image/jpeg') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); }
+  ctx.drawImage(img, 0, 0, w, h);
+  if (img.close) img.close();
+  const blob = await canvasToBlob(c, type, s.iQ);
+  c.width = c.height = 0;
+  if (!blob) throw new Error('Could not encode image');
+  return { blob, w, h };
+}
+async function processImage(it, s) {
+  const name = baseOf(it.file.name);
+  if (s.iFmt === 'pdf-each') {
+    const { blob, w, h } = await imageToCanvasBlob(it.file, s, 'image/jpeg', it);
+    const d = await PDFLib.PDFDocument.create();
+    const img = await d.embedJpg(new Uint8Array(await blob.arrayBuffer()));
+    const pw = w * 0.75, ph = h * 0.75;
+    d.addPage([pw, ph]).drawImage(img, { x: 0, y: 0, width: pw, height: ph });
+    await emit(it, name + '.pdf', new Blob([await d.save()], { type: 'application/pdf' }));
+    return;
+  }
+  const type = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }[s.iFmt];
+  const { blob } = await imageToCanvasBlob(it.file, s, type, it);
+  const ext = blob.type === 'image/webp' ? 'webp' : blob.type === 'image/png' ? 'png' : 'jpg';
+  if (ext !== s.iFmt) it.note = 'Done · saved as ' + ext.toUpperCase() + ' (browser can’t write ' + s.iFmt.toUpperCase() + ')';
+  await emit(it, name + '.' + ext, blob);
+}
+async function combineImages(list, s) {
+  const d = await PDFLib.PDFDocument.create();
+  for (const it of list) {
+    if (stopRequested) { it.status = 'cancelled'; updateRow(it); continue; }
+    it.status = 'running'; updateRow(it);
+    try {
+      const { blob, w, h } = await imageToCanvasBlob(it.file, s, 'image/jpeg', it);
+      const img = await d.embedJpg(new Uint8Array(await blob.arrayBuffer()));
+      const pw = w * 0.75, ph = h * 0.75;
+      d.addPage([pw, ph]).drawImage(img, { x: 0, y: 0, width: pw, height: ph });
+      it.status = 'done'; it.note = it.note || 'Added to images.pdf';
+    } catch (e) { it.status = 'error'; it.error = String(e.message || e); }
+    updateRow(it); updateCounts();
+  }
+  if (stopRequested || !d.getPageCount()) return;
+  await emit(null, 'images.pdf', new Blob([await d.save()], { type: 'application/pdf' }));
+}
+
+// ---------- orchestration ----------
+async function guard(it, fn) {
+  it.status = 'running'; it.progress = 0; it.error = null; it.note = null; updateRow(it); updateCounts();
+  try {
+    await fn();
+    it.status = stopRequested && it.progress < 1 && !it.outputs.length ? 'cancelled' : 'done';
+    return true;
+  } catch (e) {
+    if (stopRequested) it.status = 'cancelled';
+    else { it.status = 'error'; it.error = String((e && e.message) || e); console.error(e); }
+    return false;
+  } finally { updateRow(it); updateCounts(); }
+}
+async function start() {
+  if (running) return;
+  const s = settings();
+  const todo = items.filter((i) => i.status !== 'done');
+  if (!todo.length) return;
+  running = true; stopRequested = false;
+  todo.forEach((i) => { i.status = 'queued'; i.progress = 0; i.error = null; i.note = null; updateRow(i); });
+  updateCounts();
+  const media = todo.filter((i) => i.kind === 'media');
+  const pdfs = todo.filter((i) => i.kind === 'pdf');
+  const imgs = todo.filter((i) => i.kind === 'image');
+  const t0 = performance.now();
+  const fail = (list, e) => list.forEach((i) => { i.status = 'error'; i.error = e.message; updateRow(i); });
+  const docsTask = (async () => {
+    if (pdfs.length) {
+      try { await loadPdfLibs(s.pAction === 'images' || s.pAction === 'compress'); } catch (e) { fail(pdfs, e); return; }
+      if (s.pAction === 'merge') await mergePdfs(pdfs);
+      else for (const it of pdfs) { if (stopRequested) break; await guard(it, () => processPdf(it, s)); }
+    }
+    if (imgs.length) {
+      if (s.iFmt.startsWith('pdf')) { try { await loadPdfLibs(false); } catch (e) { fail(imgs, e); return; } }
+      if (s.iFmt === 'pdf-one') await combineImages(imgs, s);
+      else for (const it of imgs) { if (stopRequested) break; await guard(it, () => processImage(it, s)); }
+    }
+  })();
+  const mediaTask = media.length ? runMediaPool(media, s).catch((e) => {
+    media.filter((i) => i.status === 'queued').forEach((i) => { i.status = 'error'; i.error = 'Media engine failed to load: ' + e.message; updateRow(i); });
+  }) : Promise.resolve();
+  await Promise.all([docsTask, mediaTask]);
+  items.filter((i) => i.status === 'queued').forEach((i) => { i.status = 'cancelled'; updateRow(i); });
+  running = false;
+  const secs = ((performance.now() - t0) / 1000).toFixed(1);
+  const ok = todo.filter((i) => i.status === 'done').length;
+  setEngine(stopRequested ? 'Stopped.' : 'Finished ' + ok + ' of ' + todo.length + ' in ' + secs + ' s.');
+  updateCounts();
+}
+$('startBtn').onclick = start;
+$('stopBtn').onclick = () => {
+  stopRequested = true;
+  slots.forEach((sl) => sl.kill());
+  activeConversions.forEach((c) => c.cancel().catch(() => {}));
+  setEngine('Stopping…');
+};
+function freeOutputs() {
+  allOutputs().forEach((o) => o.url && URL.revokeObjectURL(o.url));
+  usedNames.clear();
+  batchOutputs = []; renderBatch();
+}
+$('resetBtn').onclick = () => {
+  freeOutputs();
+  items.forEach((i) => { i.status = 'queued'; i.progress = 0; i.outputs = []; i.error = null; i.note = null; });
+  renderList(); setEngine('');
+};
+$('clearBtn').onclick = () => { freeOutputs(); items = []; renderList(); setEngine(''); };
+$('zipBtn').onclick = async () => {
+  const all = allOutputs().filter((o) => o.blob);
+  if (!all.length) return;
+  $('zipBtn').disabled = true;
+  try {
+    await loadScript(LIB.jszip);
+    const zip = new JSZip();
+    all.forEach((o) => zip.file(o.name, o.blob));
+    // STORE = no recompression: media and images are already compressed, so this is much faster.
+    const blob = await zip.generateAsync({ type: 'blob', compression: 'STORE', streamFiles: true },
+      (m) => setEngine('Packing ZIP… ' + Math.round(m.percent) + '%'));
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'batchconv.zip'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    setEngine('ZIP ready · ' + fmtSize(blob.size));
+  } catch (e) { setEngine('Could not build the ZIP: ' + e.message); }
+  updateCounts();
+};
+window.addEventListener('beforeunload', (e) => { if (running) { e.preventDefault(); e.returnValue = ''; } });
+// Show what the security policy blocks, so a regression is visible during development.
+document.addEventListener('securitypolicyviolation', (e) => console.warn('CSP blocked', e.blockedURI, e.violatedDirective));
+renderList(); setEngine('');
