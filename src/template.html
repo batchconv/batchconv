@@ -96,6 +96,18 @@
       <label class="switch"><input type="checkbox" id="m-copy"><span>Change container only<small>Instant and lossless when the codec fits; re-encodes when it doesn’t.</small></span></label>
       <p class="note"><span class="engine-mode" id="engine-mode"></span></p>
       </details>
+      <details class="more" id="more-edit">
+      <summary><span class="more-t" id="edit-t">Trim, rotate, mute</span><span class="more-sum" id="sum-edit"></span></summary>
+      <div class="grid2">
+        <div class="field"><label class="lbl" for="m-start">Start at</label><input type="text" id="m-start" placeholder="0:00" autocomplete="off" spellcheck="false"></div>
+        <div class="field"><label class="lbl" for="m-end">End at</label><input type="text" id="m-end" placeholder="the end" autocomplete="off" spellcheck="false"></div>
+      </div>
+      <div class="field v-only"><label class="lbl" for="m-rotate">Rotate</label>
+        <select id="m-rotate"><option value="0" selected>No rotation</option><option value="90">90° clockwise</option><option value="180">180° (upside down)</option><option value="270">90° counter-clockwise</option></select></div>
+      <label class="switch v-only"><input type="checkbox" id="m-mute"><span>Remove the sound<small>Videos keep only the picture.</small></span></label>
+      <label class="switch a-only"><input type="checkbox" id="m-join"><span>Join all audio into one file<small>In queue order, as joined.mp3 (or the format above).</small></span></label>
+      <p class="note">The same cut applies to every file. Write times as 90, 1:30 or 1:02:30.5.</p>
+      </details>
     </section>
 
     <section class="station" id="card-pdf">
@@ -132,6 +144,7 @@
         <span class="lbl">Images become</span>
         <select id="i-fmt" aria-label="Image output format">
           <option value="keep" data-short="Same format" selected>Keep each image’s format</option>
+          <option value="strip" data-short="Remove metadata">Same image, metadata removed (lossless)</option>
           <option value="jpg" data-short="JPG">JPG</option>
           <option value="png" data-short="PNG">PNG</option>
           <option value="webp" data-short="WebP">WebP</option>
@@ -178,8 +191,46 @@
         <label class="lbl" for="i-q">Quality <span class="val" id="i-q-v"></span></label>
         <input type="range" id="i-q" min="30" max="100" value="85">
       </div>
-      <p class="note">Reads JPG, PNG, WebP, GIF (first frame), BMP, AVIF and SVG. HEIC works only where the browser supports it.</p>
+      <p class="note">Reads JPG, PNG, WebP, HEIC (iPhone), GIF (first frame), BMP, AVIF and SVG. Converting or resizing also removes location and camera data.</p>
       </details>
+      <details class="more" id="more-wm">
+      <summary><span class="more-t">Watermark</span><span class="more-sum" id="sum-wm"></span></summary>
+      <div class="field">
+        <span class="lbl">Add</span>
+        <select id="w-kind" aria-label="Watermark type"><option value="none" data-short="Nothing" selected>No watermark</option><option value="text" data-short="Text">Text</option><option value="logo" data-short="Logo">Logo image</option></select>
+      </div>
+      <div class="field" id="w-text-row"><label class="lbl" for="w-text">Text</label><input type="text" id="w-text" value="© " maxlength="200" autocomplete="off"></div>
+      <div class="field" id="w-logo-row"><span class="lbl">Logo</span>
+        <div class="size-row"><button type="button" id="w-logo-btn">Choose logo…</button><span class="unit" id="w-logo-name">PNG with transparency works best</span></div>
+        <input type="file" id="w-logo" accept="image/*" hidden></div>
+      <div class="grid2" id="w-place">
+        <div class="field"><label class="lbl" for="w-pos">Position</label>
+          <select id="w-pos"><option value="br" selected>Bottom right</option><option value="bl">Bottom left</option><option value="tr">Top right</option><option value="tl">Top left</option><option value="c">Centre</option><option value="tile">Repeated across</option></select></div>
+        <div class="field"><label class="lbl" for="w-size">Size</label>
+          <select id="w-size"><option value="0.035">Small</option><option value="0.055" selected>Medium</option><option value="0.085">Large</option><option value="0.14">Huge</option></select></div>
+      </div>
+      <div class="field" id="w-op-row"><label class="lbl" for="w-op">Opacity <span class="val" id="w-op-v"></span></label><input type="range" id="w-op" min="10" max="100" value="70"></div>
+      </details>
+    </section>
+
+    <section class="station" id="card-file" hidden>
+      <div class="st-head"><span class="st-no">04</span><h2>Rename</h2><span class="count" id="cnt-file">0</span></div>
+      <div class="field"><label class="lbl" for="r-pattern">New name</label>
+        <input type="text" id="r-pattern" value="{name}" autocomplete="off" spellcheck="false">
+        <div class="size-quick" id="r-tokens"></div>
+      </div>
+      <div class="grid2">
+        <div class="field"><label class="lbl" for="r-start">Number from</label><input type="number" id="r-start" min="0" max="999999" value="1" inputmode="numeric"></div>
+        <div class="field"><label class="lbl" for="r-pad">Digits</label>
+          <select id="r-pad"><option value="0" selected>Automatic</option><option value="1">1 (1, 2, 3)</option><option value="2">2 (01, 02)</option><option value="3">3 (001, 002)</option><option value="4">4 (0001)</option></select></div>
+        <div class="field"><label class="lbl" for="r-find">Find</label><input type="text" id="r-find" autocomplete="off" spellcheck="false" placeholder="optional"></div>
+        <div class="field"><label class="lbl" for="r-repl">Replace with</label><input type="text" id="r-repl" autocomplete="off" spellcheck="false" placeholder="nothing"></div>
+        <div class="field"><label class="lbl" for="r-case">Letters</label>
+          <select id="r-case"><option value="keep" selected>As they are</option><option value="lower">lowercase</option><option value="upper">UPPERCASE</option></select></div>
+        <div class="field"><label class="lbl" for="r-space">Spaces</label>
+          <select id="r-space"><option value="keep" selected>Keep</option><option value="-">Make dashes</option><option value="_">Make underscores</option><option value="">Remove</option></select></div>
+      </div>
+      <p class="note">The new name of every file shows in the queue before you start. Your originals stay untouched: renamed copies are saved as a ZIP, or into a folder you choose.</p>
     </section>
   </div>
   <p class="more-tools">Need a different conversion? <a href="/#tools">See every BatchConv tool →</a></p>
@@ -202,7 +253,7 @@
   </div>
 
   <footer>
-    <span>Built on FFmpeg, pdf.js, pdf-lib and JSZip, all served from this site.</span>
+    <span>Built on FFmpeg, libheif, pdf.js, pdf-lib and JSZip, all served from this site.</span>
     <span>No accounts · no tracking · no uploads · <a href="{{repoUrl}}">Source code</a> · <a href="/licenses/">Licences</a></span>
   </footer>
 </div>

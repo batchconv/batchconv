@@ -27,6 +27,9 @@ const COMPONENTS = [
   { name: 'Mediabunny', version: '1.66.5', licence: 'MPL-2.0', text: 'MPL-2.0-mediabunny.txt',
     includes: 'Reads and writes media files and drives the browser’s built-in encoders and decoders (WebCodecs)',
     source: 'https://github.com/Vanilagy/mediabunny', files: 'vendor/mediabunny/mediabunny.min.mjs' },
+  { name: 'heic-to (libheif and libde265 compiled to WebAssembly)', version: '1.6.7', licence: 'LGPL-3.0', text: 'LGPL-3.0-heic-to.txt',
+    includes: 'libheif and the libde265 HEVC decoder, used only to read HEIC/HEIF photos in browsers that can’t open them natively. Served as an unmodified, separate file, so it can be replaced with your own build.',
+    source: 'https://github.com/hoppergee/heic-to', files: 'vendor/heic-to/heic-to.js' },
   { name: 'pdf.js (pdfjs-dist)', version: '4.10.38', licence: 'Apache-2.0', text: 'Apache-2.0-pdfjs.txt',
     source: 'https://github.com/mozilla/pdf.js', files: 'vendor/pdfjs/*' },
   { name: 'pdf-lib', version: '1.17.1', licence: 'MIT', text: 'MIT-pdf-lib.txt',
@@ -60,7 +63,7 @@ function build() {
           <div><dt>Out</dt><dd id="stat-out">—</dd></div>
           <div><dt>Uploaded</dt><dd class="zero" title="Files never leave this tab">0 B</dd></div>
         </dl>`;
-  const CATS = [['video', 'Video'], ['audio', 'Audio'], ['pdf', 'PDF'], ['image', 'Images']];
+  const CATS = [['video', 'Video'], ['audio', 'Audio'], ['pdf', 'PDF'], ['image', 'Images'], ['files', 'Files']];
   const toolsGrid = (current) => `<div class="tools">${CATS.map(([c, label]) => `
       <section class="cat-${c}"><h3>${label}</h3><ul>${pages.filter((p) => p.cat === c).map((p) =>
         `<li><a href="/${p.slug}/"${p.slug === current ? ' aria-current="page"' : ''}>${esc(p.name)}</a></li>`).join('')}</ul></section>`).join('')}
@@ -94,7 +97,7 @@ function build() {
 
   // ---------- home ----------
   const homeFaq = [
-    ['What can BatchConv convert?', 'Video (MP4, MOV, MKV, WebM, AVI and more), audio (MP3, WAV, FLAC, M4A, OGG, Opus), PDFs (compress, merge, split, to images) and images (JPG, PNG, WebP, to PDF), all in one batch.'],
+    ['What can BatchConv convert?', 'Video (MP4, MOV, MKV, WebM, AVI and more), audio (MP3, WAV, FLAC, M4A, OGG, Opus), PDFs (compress, merge, split, to images) and images (JPG, PNG, WebP, HEIC, to PDF), all in one batch. It can also trim, rotate and mute videos, join audio files, resize and watermark images, remove photo metadata and rename files in bulk.'],
     ...sharedFaq,
   ];
   const homeDesc = 'Batch convert video, audio, PDFs and images in your browser. Free, no uploads, no file size limits. MOV to MP4, WAV to MP3, compress PDF and more.';
@@ -138,6 +141,14 @@ function build() {
     'png-to-webp': 'How to convert images to WebP',
     'jpg-to-pdf': 'How to turn images into a PDF',
     'resize-images': 'How to resize images in bulk',
+    'trim-video': 'How to trim videos in bulk',
+    'mute-video': 'How to remove the sound from videos',
+    'rotate-video': 'How to rotate videos in bulk',
+    'trim-audio': 'How to cut MP3 and audio files',
+    'merge-mp3': 'How to join MP3 files into one',
+    'remove-exif': 'How to remove metadata from photos',
+    'watermark-images': 'How to watermark photos in bulk',
+    'bulk-rename': 'How to rename many files at once',
   };
   for (const p of pages) {
     const faq = [...p.faq, ...sharedFaq];
@@ -154,7 +165,7 @@ function build() {
       lock: p.lock === false ? 'off' : '',
       preset: esc(JSON.stringify(p.preset || {})),
       hopperTitle: esc(p.hopper),
-      hopperSub: 'Files or whole folders. Anything else you add is sorted to its own station, so mixed batches work too.',
+      hopperSub: esc(p.hopperSub || 'Files or whole folders. Anything else you add is sorted to its own station, so mixed batches work too.'),
       jsonld: jsonForScript({ '@context': 'https://schema.org', '@graph': [
         appLd('BatchConv ' + p.name + ' converter', p.desc, pageUrl),
         faqLd(faq),

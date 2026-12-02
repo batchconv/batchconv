@@ -7,7 +7,8 @@ Live at [batchconv.com](https://batchconv.com).
 BatchConv runs entirely client-side: the browser's built-in encoders (WebCodecs, via
 Mediabunny) for MP4, MOV, MKV, WebM, M4A and Opus, FFmpeg (WebAssembly) for MP3, WAV, FLAC,
 OGG, GIF and older input formats,
-pdf.js and pdf-lib for PDFs, and the browser's canvas for images. The page's
+pdf.js and pdf-lib for PDFs, and the browser's canvas for images (with libheif for
+HEIC photos). The page's
 Content-Security-Policy blocks all network requests to other hosts, so files
 can't leave the device.
 

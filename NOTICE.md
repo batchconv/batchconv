@@ -10,6 +10,7 @@ own licence; full texts are in [`licenses/`](licenses) and on the live site at
 | FFmpeg engine, multi-threaded (ffmpeg.wasm `@ffmpeg/core-mt`) | 0.12.10 | GPL-2.0-or-later, distributed here under GPL-3.0 | `vendor/ffmpeg-mt/*` | https://github.com/ffmpegwasm/ffmpeg.wasm |
 | ffmpeg.wasm JavaScript wrapper (`@ffmpeg/ffmpeg`) | 0.12.10 | MIT | `vendor/ffmpeg/ffmpeg.js`, `814.ffmpeg.js` | https://github.com/ffmpegwasm/ffmpeg.wasm |
 | Mediabunny | 1.66.5 | MPL-2.0 | `vendor/mediabunny/mediabunny.min.mjs` | https://github.com/Vanilagy/mediabunny |
+| heic-to (libheif + libde265, WebAssembly) | 1.6.7 | LGPL-3.0 | `vendor/heic-to/heic-to.js` (unmodified, CSP build) | https://github.com/hoppergee/heic-to |
 | pdf.js (`pdfjs-dist`) | 4.10.38 | Apache-2.0 | `vendor/pdfjs/*` | https://github.com/mozilla/pdf.js |
 | pdf-lib | 1.17.1 | MIT | `vendor/pdf-lib.min.js` | https://github.com/Hopding/pdf-lib |
 | JSZip | 3.10.1 | MIT (dual MIT / GPL-3.0, used under MIT) | `vendor/jszip.min.js` | https://github.com/Stuk/jszip |
