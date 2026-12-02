@@ -74,6 +74,8 @@
           <option value="opus" data-short="Opus">Opus</option>
         </select>
       </div>
+      <details class="more" id="more-media">
+      <summary><span class="more-t">More settings</span><span class="more-sum" id="sum-media"></span></summary>
       <div class="field">
         <label class="lbl" for="m-crf">Video quality <span class="val" id="m-crf-v"></span></label>
         <input type="range" id="m-crf" min="18" max="38" value="26">
@@ -93,6 +95,7 @@
       </div>
       <label class="switch"><input type="checkbox" id="m-copy"><span>Change container only<small>Instant and lossless when the codec fits; re-encodes when it doesn’t.</small></span></label>
       <p class="note"><span class="engine-mode" id="engine-mode"></span></p>
+      </details>
     </section>
 
     <section class="station" id="card-pdf">
@@ -110,6 +113,9 @@
         <span class="lbl">Image format</span>
         <select id="p-fmt" aria-label="Page image format"><option value="jpg" data-short="JPG" selected>JPG</option><option value="png" data-short="PNG">PNG</option><option value="webp" data-short="WebP">WebP</option></select>
       </div>
+      <p class="note" id="p-note"></p>
+      <details class="more" id="more-pdf">
+      <summary><span class="more-t">More settings</span><span class="more-sum" id="sum-pdf"></span></summary>
       <div class="field" id="p-dpi-row"><label class="lbl" for="p-dpi">Resolution</label>
         <select id="p-dpi"><option value="72">72 DPI · screen, smallest</option><option value="96">96 DPI</option><option value="120" selected>120 DPI · balanced</option><option value="150">150 DPI</option><option value="200">200 DPI</option><option value="300">300 DPI · print</option></select>
       </div>
@@ -117,7 +123,7 @@
         <label class="lbl" for="p-q">JPEG quality <span class="val" id="p-q-v"></span></label>
         <input type="range" id="p-q" min="30" max="95" value="70">
       </div>
-      <p class="note" id="p-note"></p>
+      </details>
     </section>
 
     <section class="station" id="card-image">
@@ -136,12 +142,12 @@
       <div class="field">
         <span class="lbl">Resize</span>
         <select id="i-mode" aria-label="Resize mode">
-          <option value="none" data-short="Original size" selected>Keep original size</option>
-          <option value="long" data-short="Longest side">Longest side</option>
-          <option value="width" data-short="Width">Width</option>
-          <option value="height" data-short="Height">Height</option>
-          <option value="percent" data-short="%">Percentage</option>
-          <option value="exact" data-short="Exact size">Exact size</option>
+          <option value="none" selected>Keep original size</option>
+          <option value="long">By longest side</option>
+          <option value="width">By width</option>
+          <option value="height">By height</option>
+          <option value="percent">By percentage</option>
+          <option value="exact">To an exact size (e.g. 1080×1080)</option>
         </select>
       </div>
       <div class="field" id="i-size-row" hidden>
@@ -161,12 +167,19 @@
           <option value="stretch" data-short="Stretch">Stretch to the box</option>
         </select>
       </div>
+      <figure class="i-preview" id="i-preview" hidden>
+        <div class="pv-stage"><canvas id="pv-canvas" aria-hidden="true"></canvas></div>
+        <figcaption><span id="pv-cap"></span><span class="pv-nav"><button type="button" class="ghost" id="pv-prev" aria-label="Previous image">‹</button><span id="pv-pos"></span><button type="button" class="ghost" id="pv-next" aria-label="Next image">›</button></span></figcaption>
+      </figure>
+      <details class="more" id="more-image">
+      <summary><span class="more-t">More settings</span><span class="more-sum" id="sum-image"></span></summary>
       <label class="switch" id="i-noup-row" hidden><input type="checkbox" id="i-noup" checked><span>Never enlarge<small>Images already smaller than the target keep their size.</small></span></label>
       <div class="field" id="i-q-row">
         <label class="lbl" for="i-q">Quality <span class="val" id="i-q-v"></span></label>
         <input type="range" id="i-q" min="30" max="100" value="85">
       </div>
       <p class="note">Reads JPG, PNG, WebP, GIF (first frame), BMP, AVIF and SVG. HEIC works only where the browser supports it.</p>
+      </details>
     </section>
   </div>
 

@@ -131,6 +131,44 @@ input[type=number]:focus-visible { box-shadow: 2px 2px 0 var(--k, var(--hot)); }
 .unit { font: 600 12px/1 var(--mono); color: var(--ink-2); flex: none; }
 .size-quick { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
 .size-quick .chip { padding: 6px 8px; font-size: 11.5px; }
+
+/* "More settings" fold: secondary options stay out of the way, their values summarised on one line */
+.more { margin-top: 16px; border-top: 1.5px dashed var(--line); }
+.more > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 10px; padding: 12px 0 2px; font: 600 10.5px/1.3 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-2); }
+.more > summary::-webkit-details-marker { display: none; }
+.more > summary::before { content: "+"; font: 700 14px/1 var(--mono); color: var(--ink); width: 10px; flex: none; }
+.more[open] > summary::before { content: "−"; }
+.more > summary:hover .more-t { color: var(--ink); }
+.more-t { flex: none; }
+.more-sum { min-width: 0; margin-left: auto; text-align: right; color: var(--ink); text-transform: none; letter-spacing: .01em; font-size: 11.5px; font-weight: 500; }
+.more > summary:focus-visible { outline: 2px solid var(--k); outline-offset: 2px; }
+
+/* With files queued, stations that have nothing to do shrink to their header */
+.station.idle > :not(.st-head) { display: none; }
+.station.idle .st-head { margin-bottom: 0; border-bottom: 0; }
+.station.idle .st-head::after { content: "nothing queued"; font: 500 11px/1 var(--mono); color: var(--ink-2); }
+.stations { align-items: start; }
+
+/* Live preview of the resize on the first queued image */
+.i-preview { margin: 16px 0 0; }
+.pv-stage { position: relative; display: grid; place-items: center; height: 168px; border: 1.5px solid var(--ink); border-radius: 8px; overflow: hidden;
+  background: repeating-conic-gradient(var(--line) 0 25%, var(--paper) 0 50%) 0 0 / 14px 14px; }
+.pv-stage canvas { display: block; max-width: 100%; max-height: 100%; }
+.i-preview figcaption { display: flex; align-items: center; gap: 8px; margin-top: 7px; font: 500 11.5px/1.35 var(--mono); color: var(--ink-2); }
+#pv-cap { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pv-cap b { color: var(--ink); font-weight: 700; }
+.pv-nav { display: flex; align-items: center; gap: 2px; flex: none; }
+.pv-nav button { width: 26px; height: 26px; padding: 0; font-size: 15px; line-height: 1; }
+.pv-nav[hidden] { display: none; }
+
+/* Queue tickets: thumbnail and the planned result before converting */
+.t-no { position: relative; overflow: hidden; }
+.t-no img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.t-plan { color: var(--ink); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t-plan:not(:empty)::before { content: "→ "; color: var(--k); font-weight: 700; }
+.t-meta { min-width: 0; }
+.t-meta > span { flex: none; }
+.t-meta > .t-plan { flex: 0 1 auto; }
 input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 22px; background: transparent; cursor: pointer; }
 input[type=range]::-webkit-slider-runnable-track { height: 3px; background: var(--ink); border-radius: 2px; }
 input[type=range]::-moz-range-track { height: 3px; background: var(--ink); border-radius: 2px; }

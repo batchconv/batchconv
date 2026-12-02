@@ -174,7 +174,7 @@ function chipify(id) {
   sel.classList.add('sr-only'); sel.tabIndex = -1;
   sel.after(wrap);
 }
-['m-video', 'm-audio', 'p-action', 'i-fmt', 'p-fmt', 'i-mode', 'i-fit'].forEach(chipify);
+['m-video', 'm-audio', 'p-action', 'i-fmt', 'p-fmt', 'i-fit'].forEach(chipify);
 
 function syncPdfUI() {
   const a = $('p-action').value;
@@ -222,6 +222,129 @@ function syncImageUI() {
 }
 ['i-mode', 'i-fit', 'i-fmt'].forEach((id) => $(id).addEventListener('change', syncImageUI)); syncImageUI();
 
+// ---------- what will happen: settings summaries, per-file plans, image preview ----------
+const optText = (id) => { const o = $(id).selectedOptions[0]; return o ? (o.dataset.short || o.textContent) : ''; };
+function refreshSummaries() {
+  const s = settings();
+  const q = s.crf <= 21 ? 'High quality' : s.crf <= 28 ? 'Good quality' : 'Small files';
+  $('sum-media').textContent = s.copy ? 'Container only · ' + s.abr
+    : [q, s.res ? 'max ' + s.res + 'p' : 'original size', optText('m-preset'), s.abr].join(' · ');
+  const pdfHas = s.pAction === 'compress' || s.pAction === 'images';
+  $('more-pdf').hidden = !pdfHas;
+  $('sum-pdf').textContent = pdfHas ? s.dpi + ' DPI' + ($('p-q-row').hidden ? '' : ' · ' + Math.round(s.pQ * 100) + '%') : '';
+  const iParts = [];
+  if (!$('i-q-row').hidden) iParts.push('Quality ' + Math.round(s.iQ * 100) + '%');
+  if (!$('i-noup-row').hidden) iParts.push(s.iNoUp ? 'never enlarge' : 'may enlarge');
+  $('sum-image').textContent = iParts.join(' · ');
+  $('more-image').hidden = !iParts.length;
+}
+const IMG_LABEL = { 'image/jpeg': 'JPG', 'image/png': 'PNG', 'image/webp': 'WebP' };
+function outDims(it, s) {
+  if (!it.dims) return null;
+  let { dw: w, dh: h } = planResize(it.dims.w, it.dims.h, s);
+  if (w * h > MAX_IMAGE_PIXELS) { const k = Math.sqrt(MAX_IMAGE_PIXELS / (w * h)); w = Math.floor(w * k); h = Math.floor(h * k); }
+  return { w, h };
+}
+function planFor(it, s) {
+  if (it.kind === 'pdf') {
+    return { compress: 'smaller PDF', images: s.pFmt.toUpperCase() + ' per page · ' + s.dpi + ' DPI', split: 'one PDF per page', merge: 'merged.pdf' }[s.pAction];
+  }
+  if (it.kind === 'image') {
+    const fmt = s.iFmt === 'keep' ? IMG_LABEL[keepFormatType(it.file)] : s.iFmt === 'pdf-each' ? 'PDF' : s.iFmt === 'pdf-one' ? 'images.pdf' : s.iFmt.toUpperCase();
+    if (s.iMode === 'none' && it.dims) return fmt + ' · ' + it.dims.w + '×' + it.dims.h;
+    const d = outDims(it, s);
+    return d ? fmt + ' · ' + d.w + '×' + d.h : fmt;
+  }
+  if (it.sub === 'audio') return s.mAudio.toUpperCase() + (['wav', 'flac'].includes(s.mAudio) ? '' : ' · ' + s.abr);
+  const t = s.mVideo;
+  if (['mp3', 'm4a', 'wav', 'flac'].includes(t)) return t.toUpperCase() + ' · sound only';
+  if (t === 'gif') return 'GIF · max ' + (s.res || 480) + 'p';
+  return t.toUpperCase() + (s.copy ? ' · container only' : s.res ? ' · max ' + s.res + 'p' : '');
+}
+function refreshPlans() {
+  const s = settings();
+  for (const it of items) { const el = it.el && it.el.querySelector('.t-plan'); if (el) el.textContent = planFor(it, s) || ''; }
+  drawPreview();
+}
+let refreshQueued = false;
+function scheduleRefresh() {
+  if (refreshQueued) return; refreshQueued = true;
+  // A microtask, not requestAnimationFrame: it batches one burst of events and also runs in background tabs.
+  Promise.resolve().then(() => { refreshQueued = false; refreshSummaries(); refreshPlans(); });
+}
+document.querySelector('.stations').addEventListener('change', scheduleRefresh);
+document.querySelector('.stations').addEventListener('input', scheduleRefresh);
+document.querySelector('.stations').addEventListener('click', (e) => { if (e.target.closest('.chip')) scheduleRefresh(); });
+
+// Image size and a small thumbnail, read in the background one file at a time.
+const THUMB = 320, META_MAX = 400;
+let metaBusy = false;
+async function loadImageMeta() {
+  if (metaBusy) return; metaBusy = true;
+  try {
+    for (;;) {
+      const it = items.filter((i) => i.kind === 'image').slice(0, META_MAX).find((i) => !i.dims && !i.metaFailed);
+      if (!it) break;
+      try {
+        const img = await decodeImage(it.file);
+        const w = img.width || img.naturalWidth, h = img.height || img.naturalHeight;
+        if (!w || !h) throw new Error('no size');
+        const k = Math.min(1, THUMB / Math.max(w, h));
+        const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+        const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, c.width, c.height);
+        if (img.close) img.close();
+        const blob = await canvasToBlob(c, 'image/webp', 0.8);
+        it.dims = { w, h }; it.thumbCanvas = c;
+        if (blob) {
+          it.thumb = URL.createObjectURL(blob);
+          const slot = it.el && it.el.querySelector('.t-no');
+          if (slot && !slot.querySelector('img')) { const im = new Image(); im.src = it.thumb; im.alt = ''; slot.appendChild(im); }
+        }
+      } catch (e) { it.metaFailed = true; }
+      if (it.el) { const el = it.el.querySelector('.t-plan'); if (el) el.textContent = planFor(it, settings()) || ''; }
+      if (items.filter((i) => i.dims).length <= 1 || items[pvIndex] === it) drawPreview();
+    }
+  } finally { metaBusy = false; }
+}
+function freeThumb(it) { if (it.thumb) URL.revokeObjectURL(it.thumb); it.thumb = null; it.thumbCanvas = null; }
+
+let pvIndex = 0;
+function previewItems() { return items.filter((i) => i.kind === 'image' && i.thumbCanvas); }
+function drawPreview() {
+  const list = previewItems(), fig = $('i-preview');
+  fig.hidden = !list.length;
+  if (!list.length) return;
+  pvIndex = Math.min(pvIndex, list.length - 1);
+  const it = list[pvIndex], s = settings(), src = it.thumbCanvas;
+  const { w, h } = it.dims, sc = src.width / w;
+  const p = planResize(w, h, s), out = outDims(it, s);
+  const cv = $('pv-canvas'), ctx = cv.getContext('2d'), stageW = 300, stageH = 168;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const crop = s.iMode === 'exact' && s.iFit === 'crop', stretch = s.iMode === 'exact' && s.iFit === 'stretch';
+  // Stretch shows the output shape; everything else shows the source, with the crop marked.
+  const aspect = stretch ? out.w / out.h : w / h;
+  let cw = stageW, ch = cw / aspect; if (ch > stageH) { ch = stageH; cw = ch * aspect; }
+  cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr); cv.style.width = Math.round(cw) + 'px'; cv.style.height = Math.round(ch) + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(src, 0, 0, cw, ch);
+  if (crop) {
+    const k = cw / w, rx = p.sx * k, ry = p.sy * k, rw = p.sw * k, rh = p.sh * k;
+    ctx.fillStyle = 'rgba(20,18,15,.62)';
+    ctx.beginPath(); ctx.rect(0, 0, cw, ch); ctx.rect(rx, ry, rw, rh); ctx.fill('evenodd');
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]); ctx.strokeRect(rx + .75, ry + .75, rw - 1.5, rh - 1.5); ctx.setLineDash([]);
+  }
+  const what = crop ? ' · dark edges are cropped' : stretch ? ' · stretched' : '';
+  const name = it.file.name.length > 22 ? it.file.name.slice(0, 20) + '…' : it.file.name;
+  $('pv-cap').innerHTML = '';
+  $('pv-cap').append(name + ' ', Object.assign(document.createElement('b'), { textContent: w + '×' + h + ' → ' + out.w + '×' + out.h }), what);
+  $('pv-cap').title = it.file.name;
+  $('pv-pos').textContent = (pvIndex + 1) + '/' + list.length;
+  document.querySelector('.pv-nav').hidden = list.length < 2;
+}
+$('pv-prev').onclick = () => { const n = previewItems().length; pvIndex = (pvIndex - 1 + n) % n; drawPreview(); };
+$('pv-next').onclick = () => { pvIndex = (pvIndex + 1) % previewItems().length; drawPreview(); };
+scheduleRefresh(); // runs after the landing-page preset below has been applied
+
 // Landing pages (e.g. /pdf-to-png/) preselect their conversion via <body data-preset='{"id":"value"}'>.
 (function applyPreset() {
   let preset = {};
@@ -267,20 +390,23 @@ function renderList() {
   items.forEach((it, idx) => {
     const row = document.createElement('li'); row.className = 'ticket'; row.dataset.kind = it.sub;
     row.innerHTML = '<span class="t-no"></span>' +
-      '<div class="t-main"><div class="t-name"></div><div class="t-meta"><span class="t-kind"></span><span class="t-size"></span></div></div>' +
+      '<div class="t-main"><div class="t-name"></div><div class="t-meta"><span class="t-kind"></span><span class="t-size"></span><span class="t-plan"></span></div></div>' +
       '<div class="t-state"><span class="t-status"></span><div class="t-bar"><i></i></div></div>' +
       '<button class="t-rm" type="button" aria-label="Remove">✕</button><div class="t-outs"></div>';
     row.querySelector('.t-no').textContent = String(idx + 1).padStart(2, '0');
+    if (it.thumb) { const im = new Image(); im.src = it.thumb; im.alt = ''; row.querySelector('.t-no').appendChild(im); }
     const nm = row.querySelector('.t-name');
     nm.textContent = it.file.webkitRelativePath || it.file.name; nm.title = it.file.name;
     row.querySelector('.t-kind').textContent = it.sub;
     row.querySelector('.t-size').textContent = fmtSize(it.file.size);
-    row.querySelector('.t-rm').onclick = () => { if (it.status === 'running') return; items = items.filter((x) => x !== it); renderList(); };
+    row.querySelector('.t-rm').onclick = () => { if (it.status === 'running') return; freeThumb(it); items = items.filter((x) => x !== it); renderList(); };
     it.el = row;
     list.appendChild(row);
     updateRow(it);
   });
   updateCounts();
+  refreshPlans();
+  loadImageMeta();
 }
 function linkFor(out) {
   if (out.saved) { const s = document.createElement('span'); s.className = 'out saved'; s.textContent = '✓ ' + out.name + ' · ' + fmtSize(out.size); s.title = 'Saved to your folder'; return s; }
@@ -919,7 +1045,7 @@ $('resetBtn').onclick = () => {
   items.forEach((i) => { i.status = 'queued'; i.progress = 0; i.outputs = []; i.error = null; i.note = null; });
   renderList(); setEngine('');
 };
-$('clearBtn').onclick = () => { freeOutputs(); items = []; renderList(); setEngine(''); };
+$('clearBtn').onclick = () => { freeOutputs(); items.forEach(freeThumb); items = []; renderList(); setEngine(''); };
 $('zipBtn').onclick = async () => {
   const all = allOutputs().filter((o) => o.blob);
   if (!all.length) return;
