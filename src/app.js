@@ -227,7 +227,9 @@ const optText = (id) => { const o = $(id).selectedOptions[0]; return o ? (o.data
 function refreshSummaries() {
   const s = settings();
   const q = s.crf <= 21 ? 'High quality' : s.crf <= 28 ? 'Good quality' : 'Small files';
+  const audioOnlyPage = SINGLE && SINGLE.sub === 'audio' && !items.some((i) => i.sub === 'video');
   $('sum-media').textContent = s.copy ? 'Container only · ' + s.abr
+    : audioOnlyPage ? 'Bitrate ' + s.abr
     : [q, s.res ? 'max ' + s.res + 'p' : 'original size', optText('m-preset'), s.abr].join(' · ');
   const pdfHas = s.pAction === 'compress' || s.pAction === 'images';
   $('more-pdf').hidden = !pdfHas;
@@ -355,6 +357,37 @@ scheduleRefresh(); // runs after the landing-page preset below has been applied
     else { el.value = String(value); el.dispatchEvent(new Event(el.type === 'range' ? 'input' : 'change')); }
   }
 })();
+// Landing pages (body has data-focus) become single-purpose: their station only, and the choice the
+// page is about (e.g. "MP3") shown as fixed, with a Change link for anyone who wants something else.
+function setupSingle() {
+  const focus = document.body.dataset.focus;
+  if (!focus) return null;
+  let preset = {};
+  try { preset = JSON.parse(document.body.dataset.preset || '{}'); } catch (e) { /* keep {} */ }
+  const single = { focus, sub: focus === 'media' ? ('m-video' in preset ? 'video' : 'audio') : null };
+  document.body.classList.add('single');
+  if (single.sub === 'audio') document.body.classList.add('single-audio');
+  if (single.sub) document.querySelector('#card-media h2').textContent = single.sub === 'audio' ? 'Audio' : 'Video';
+  $('stations-label').textContent = 'Settings · apply to every file you add';
+  for (const id of ['m-video', 'm-audio', 'p-action', 'p-fmt', 'i-fmt']) {
+    // Broad pages ("Video converter") leave the format open; specific ones ("WAV to MP3") fix it.
+    if (!(id in preset) || document.body.dataset.lock === 'off') continue;
+    const sel = $(id), field = sel.closest('.field');
+    const row = document.createElement('div'); row.className = 'lock-row';
+    const val = document.createElement('span'); val.className = 'lock-val';
+    const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'lock-change'; btn.textContent = 'Change';
+    btn.onclick = () => { field.classList.remove('is-locked'); const first = field.querySelector('.chip.on, .chip, select'); if (first) first.focus(); };
+    row.append(val, btn);
+    const lbl = field.querySelector('.lbl'); lbl.after(row);
+    const sync = () => { const o = sel.selectedOptions[0]; val.textContent = o ? o.textContent : ''; };
+    sel.addEventListener('change', sync); sync();
+    field.classList.add('is-locked');
+  }
+  return single;
+}
+const SINGLE = setupSingle();
+updateCounts();
+
 // Turbo uses 4 threads per video; on machines with 8+ cores, two videos at once uses the rest.
 $('conc').value = String(CAN_TURBO ? (CORES >= 8 ? 2 : 1) : Math.max(1, Math.min(2, Math.floor(CORES / 2))));
 $('engine-mode').textContent = 'MP4, MOV, MKV, WebM and M4A are encoded by your browser’s built-in, often hardware-accelerated encoders. MP3, WAV, FLAC, OGG, Opus and GIF use FFmpeg' + (CAN_TURBO ? ' in turbo mode' : '') + ' (about 31 MB, loaded the first time it’s needed).';
@@ -405,6 +438,7 @@ function renderList() {
     updateRow(it);
   });
   updateCounts();
+  refreshSummaries();
   refreshPlans();
   loadImageMeta();
 }
@@ -448,7 +482,18 @@ function allOutputs() { return batchOutputs.concat(...items.map((i) => i.outputs
 function updateCounts() {
   const c = { media: 0, pdf: 0, image: 0 };
   items.forEach((i) => c[i.kind]++);
-  for (const k in c) { $('cnt-' + k).textContent = c[k]; $('card-' + k).classList.toggle('idle', items.length > 0 && !c[k]); }
+  for (const k in c) {
+    $('cnt-' + k).textContent = c[k];
+    $('card-' + k).classList.toggle('idle', items.length > 0 && !c[k]);
+    // Landing pages show only their own station, plus any other station a dropped file needs.
+    if (SINGLE) $('card-' + k).hidden = k !== SINGLE.focus && !c[k];
+  }
+  if (SINGLE && SINGLE.focus === 'media') {
+    const hasVideo = items.some((i) => i.sub === 'video'), hasAudio = items.some((i) => i.sub === 'audio');
+    $('m-video').closest('.field').hidden = SINGLE.sub === 'audio' && !hasVideo;
+    $('m-audio').closest('.field').hidden = SINGLE.sub === 'video' && !hasAudio;
+    document.querySelectorAll('#card-media .v-only').forEach((f) => f.classList.toggle('has-video', hasVideo));
+  }
   const done = items.filter((i) => i.status === 'done').length;
   const failed = items.filter((i) => i.status === 'error').length;
   const total = items.reduce((s, i) => s + i.file.size, 0);

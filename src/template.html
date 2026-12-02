@@ -23,7 +23,7 @@
 <link rel="stylesheet" href="/styles.css">
 <script type="application/ld+json">{{jsonld}}</script>
 </head>
-<body data-focus="{{focus}}" data-preset='{{preset}}'>
+<body data-focus="{{focus}}" data-lock="{{lock}}" data-preset='{{preset}}'>
 <div class="wrap">
 {{header}}
 
@@ -41,7 +41,7 @@
     <input type="file" id="folderInput" webkitdirectory multiple hidden>
   </section>
 
-  <div class="section-label">Stations · set once, applies to every file of that type</div>
+  <div class="section-label" id="stations-label">Stations · set once, applies to every file of that type</div>
   <div class="stations">
     <section class="station" id="card-media">
       <div class="st-head"><span class="st-no">01</span><h2>Video &amp; audio</h2><span class="count" id="cnt-media">0</span></div>
@@ -76,17 +76,17 @@
       </div>
       <details class="more" id="more-media">
       <summary><span class="more-t">More settings</span><span class="more-sum" id="sum-media"></span></summary>
-      <div class="field">
+      <div class="field v-only">
         <label class="lbl" for="m-crf">Video quality <span class="val" id="m-crf-v"></span></label>
         <input type="range" id="m-crf" min="18" max="38" value="26">
       </div>
       <div class="grid2">
-        <div class="field"><label class="lbl" for="m-res">Max height</label>
+        <div class="field v-only"><label class="lbl" for="m-res">Max height</label>
           <select id="m-res">
             <option value="0" selected>Original</option><option value="2160">2160p</option><option value="1080">1080p</option>
             <option value="720">720p</option><option value="480">480p</option><option value="360">360p</option>
           </select></div>
-        <div class="field"><label class="lbl" for="m-preset">Speed</label>
+        <div class="field v-only"><label class="lbl" for="m-preset">Speed</label>
           <select id="m-preset">
             <option value="ultrafast">Fastest</option><option value="veryfast" selected>Fast</option><option value="medium">Thorough</option>
           </select></div>
@@ -182,6 +182,7 @@
       </details>
     </section>
   </div>
+  <p class="more-tools">Need a different conversion? <a href="/#tools">See every BatchConv tool →</a></p>
 
   <section class="queue empty" id="queue">
     <div class="queue-head">

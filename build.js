@@ -103,7 +103,7 @@ function build() {
     ogTitle: 'BatchConv: batch convert files without uploading them',
     description: esc(homeDesc),
     canonical: url(''),
-    focus: '', preset: '{}',
+    focus: '', preset: '{}', lock: '',
     hopperTitle: 'Drop the whole pile in.',
     hopperSub: 'Files or entire folders, in any mix. BatchConv sorts them by type and sends each to the right station below.',
     jsonld: jsonForScript({ '@context': 'https://schema.org', '@graph': [appLd('BatchConv', homeDesc, url('')), faqLd(homeFaq)] }),
@@ -124,9 +124,14 @@ function build() {
 
   // ---------- landing pages ----------
   const HOW_TO = {
-    'video-to-gif': 'How to turn videos into GIFs',
+    'video-to-gif': 'How to convert MP4 to GIF',
+    'video-converter': 'How to convert videos in bulk',
+    'movie-converter': 'How to convert movies to MP4',
+    'audio-converter': 'How to convert audio files in bulk',
+    'image-converter': 'How to convert images in bulk',
+    'compress-images': 'How to compress images in bulk',
     'compress-video': 'How to compress videos in bulk',
-    'video-to-mp3': 'How to extract audio from videos',
+    'video-to-mp3': 'How to convert MP4 to MP3',
     'compress-pdf': 'How to compress PDFs in bulk',
     'merge-pdf': 'How to merge PDF files',
     'split-pdf': 'How to split a PDF into pages',
@@ -146,6 +151,7 @@ function build() {
       description: esc(p.desc),
       canonical: pageUrl,
       focus: p.focus,
+      lock: p.lock === false ? 'off' : '',
       preset: esc(JSON.stringify(p.preset || {})),
       hopperTitle: esc(p.hopper),
       hopperSub: 'Files or whole folders. Anything else you add is sorted to its own station, so mixed batches work too.',

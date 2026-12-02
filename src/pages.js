@@ -11,6 +11,48 @@ const step = {
 module.exports = [
   // ---------------- video ----------------
   {
+    slug: 'video-converter', cat: 'video', focus: 'media', lock: false, name: 'Video converter', from: 'Any video', to: 'MP4 · WebM · MOV · GIF',
+    title: 'Free Video Converter: Convert Videos in Bulk, No Upload | BatchConv',
+    desc: 'Free online video converter that runs in your browser. Convert MOV, MKV, AVI, WMV and WebM to MP4, WebM, MOV or GIF, hundreds at a time. Nothing is uploaded.',
+    h1: 'One video converter <span class="hl">for the whole pile</span>.',
+    lede: 'Drop in any mix of videos and pick what they should become. They convert on your own computer, so nothing waits in an upload queue.',
+    preset: { 'm-video': 'mp4' },
+    hopper: 'Drop your videos in.',
+    steps: [step.add('videos'), ['Pick the output', 'MP4 is set: it plays on every phone, TV, browser and editor. WebM is smaller for the web; GIF makes short loops.'], step.save],
+    about: [
+      'BatchConv reads MP4, MOV, MKV, WebM, AVI, WMV, FLV, MPEG, MTS, 3GP and most other formats. MP4, MOV and MKV are encoded as H.264 with AAC sound, and WebM as VP9 with Opus, by your browser’s own (often hardware-accelerated) encoder.',
+      'Older formats the browser can’t read, such as AVI and WMV, are decoded by FFmpeg running in the page first, then encoded by the browser. You don’t have to do anything different: just drop them in.',
+      'Need smaller files? Open “More settings” to lower the quality or cap the height at 1080p, 720p or 480p.',
+    ],
+    faq: [
+      ['Is this video converter really free?', 'Yes. There are no accounts, watermarks, daily limits or paid tiers. The conversion runs on your own computer, so there are no server costs to pass on.'],
+      ['Which format should I pick?', 'MP4 if you’re unsure: it plays almost everywhere. WebM for websites, MOV for Apple editing apps, GIF for short silent loops.'],
+      ['Can it convert several videos at the same time?', 'Yes. Add as many as you like; “Parallel” at the bottom sets how many run at once.'],
+    ],
+    related: ['mov-to-mp4', 'mkv-to-mp4', 'compress-video', 'movie-converter'],
+  },
+  {
+    slug: 'movie-converter', cat: 'video', focus: 'media', name: 'Movie converter', from: 'Movies', to: 'MP4',
+    title: 'Movie Converter: Movies to MP4 for TV, Phone or USB | BatchConv',
+    desc: 'Convert movie files (MKV, AVI, MOV, WMV) to MP4 that plays on smart TVs, phones, tablets and USB sticks. Batch, free, no upload, no size limit.',
+    h1: 'Movies that <span class="hl">play on anything</span>.',
+    lede: 'Turn a folder of MKV, AVI or MOV films into MP4 for your TV, phone, tablet or a USB stick. Full-length files are fine: nothing is uploaded.',
+    preset: { 'm-video': 'mp4', 'm-copy': true },
+    hopper: 'Drop your movie files in.',
+    steps: [step.add('movie files'), ['Keep “container only” on', 'It’s on for you. Most MKV movies already hold H.264 video, so they’re rewrapped as MP4 in about the time it takes to copy them, with no quality loss.'], step.save],
+    about: [
+      'Many smart TVs, game consoles and phones won’t open MKV or AVI files from a USB stick, but every one of them plays MP4 with H.264 video and AAC sound. BatchConv produces exactly that.',
+      'With “Change container only” on, files whose video is already H.264 are copied into MP4 without re-encoding, which is fast and lossless. Files that need it (older AVI, WMV or HEVC movies) are re-encoded automatically; that takes longer for a full-length film, depending on your computer.',
+      'To fit more films on a phone or stick, turn “container only” off and set a max height of 720p in “More settings”.',
+    ],
+    faq: [
+      ['Can it convert DVDs or Blu-ray discs?', 'No. It converts video files you already have on your computer. Copy-protected discs can’t be read, and BatchConv doesn’t try to get around copy protection.'],
+      ['What about subtitles and extra audio languages?', 'BatchConv keeps the main video and the first audio track. Embedded subtitle tracks and extra languages are not carried over.'],
+      ['How big can a movie file be?', 'There’s no set limit. Files are read straight from your disk. On “container only” even multi-gigabyte movies are quick; full re-encodes of long films take a while and need a reasonably modern computer.'],
+    ],
+    related: ['mkv-to-mp4', 'avi-to-mp4', 'wmv-to-mp4', 'compress-video'],
+  },
+  {
     slug: 'mov-to-mp4', cat: 'video', focus: 'media', name: 'MOV to MP4', from: 'MOV', to: 'MP4',
     title: 'MOV to MP4 Converter: Batch, Free, No Upload | BatchConv',
     desc: 'Convert many MOV files to MP4 at once, right in your browser. No uploads, no file size limit, no sign-up. Works with iPhone and camera videos.',
@@ -106,9 +148,9 @@ module.exports = [
     related: ['webm-to-mp4', 'compress-video', 'video-to-gif', 'mov-to-mp4'],
   },
   {
-    slug: 'video-to-gif', cat: 'video', focus: 'media', name: 'Video to GIF', from: 'Video', to: 'GIF',
-    title: 'Video to GIF Converter: Batch, High Quality, No Upload | BatchConv',
-    desc: 'Turn MP4, MOV and WebM clips into high-quality animated GIFs in bulk. Optimised palettes, free, and private: nothing leaves your browser.',
+    slug: 'video-to-gif', cat: 'video', focus: 'media', name: 'MP4 to GIF', from: 'MP4', to: 'GIF',
+    title: 'MP4 to GIF Converter: Video to GIF in Bulk, High Quality | BatchConv',
+    desc: 'Convert MP4 to GIF in bulk: turn MP4, MOV and WebM clips into high-quality animated GIFs. Optimised palettes, free, nothing leaves your browser.',
     h1: 'Clips to GIFs, <span class="hl">with proper colours</span>.',
     lede: 'BatchConv builds a custom colour palette for every GIF, so gradients and skin tones don’t turn into a blotchy mess.',
     preset: { 'm-video': 'gif', 'm-res': '480' },
@@ -126,7 +168,7 @@ module.exports = [
   },
   {
     slug: 'compress-video', cat: 'video', focus: 'media', name: 'Compress video', from: 'Video', to: 'Smaller MP4',
-    title: 'Compress Video: Batch Shrink MP4, MOV Files Free | BatchConv',
+    title: 'Video Compressor: Reduce Video File Size in Bulk, Free | BatchConv',
     desc: 'Compress many videos at once without uploading them. Shrink MP4 and MOV files for email, Discord or WhatsApp. Free, private, no size limit.',
     h1: 'Shrink a pile of videos <span class="hl">without uploading any</span>.',
     lede: 'Make videos small enough for email, chat apps and cloud storage. Compression happens on your own computer, so even huge files stay private.',
@@ -144,9 +186,9 @@ module.exports = [
     related: ['mov-to-mp4', 'video-to-gif', 'video-to-mp3', 'compress-pdf'],
   },
   {
-    slug: 'video-to-mp3', cat: 'video', focus: 'media', name: 'Video to MP3', from: 'Video', to: 'MP3',
-    title: 'Video to MP3: Extract Audio from MP4 in Bulk, Free | BatchConv',
-    desc: 'Extract the audio from many videos at once and save it as MP3. Works with MP4, MOV, MKV and WebM. No upload, no limits, runs in your browser.',
+    slug: 'video-to-mp3', cat: 'video', focus: 'media', name: 'MP4 to MP3', from: 'MP4', to: 'MP3',
+    title: 'MP4 to MP3 Converter: Extract Audio from Videos in Bulk | BatchConv',
+    desc: 'Convert MP4 to MP3 in bulk, free, in your browser. Extract the audio from MP4, MOV, MKV and WebM videos. No upload, no limits.',
     h1: 'Pull the audio <span class="hl">out of every video</span>.',
     lede: 'Lectures, interviews, podcasts recorded on video: keep just the sound as MP3 files you can play anywhere.',
     preset: { 'm-video': 'mp3', 'm-abr': '192k' },
@@ -163,7 +205,64 @@ module.exports = [
     related: ['wav-to-mp3', 'm4a-to-mp3', 'compress-video', 'mov-to-mp4'],
   },
 
+  {
+    slug: 'wmv-to-mp4', cat: 'video', focus: 'media', name: 'WMV to MP4', from: 'WMV', to: 'MP4',
+    title: 'WMV to MP4 Converter: Batch, Free, No Upload | BatchConv',
+    desc: 'Convert old Windows Media WMV videos to MP4 in bulk, right in your browser. Plays on phones, Macs and TVs. Free, private, no size limit.',
+    h1: 'Old WMV videos, <span class="hl">playable again</span>.',
+    lede: 'Windows Media files from old cameras, PowerPoint exports and archives won’t open on most phones or Macs. MP4 opens everywhere.',
+    preset: { 'm-video': 'mp4' },
+    hopper: 'Drop your WMV files in.',
+    steps: [step.add('WMV files'), step.convert, step.save],
+    about: [
+      'Browsers can’t read WMV, so BatchConv first decodes each file with FFmpeg running inside the page, then your browser encodes it to H.264 MP4. Both steps happen on your computer.',
+      'WMV videos are often low resolution. MP4 keeps the original size; it never upscales.',
+    ],
+    faq: [
+      ['Why does WMV take longer than MOV?', 'WMV needs an extra decoding step, because no browser can read it directly. Expect a few seconds per minute of video on a modern computer.'],
+      ['Does it work with ASF files too?', 'Yes. ASF is the same Windows Media container; drop them in the same way.'],
+    ],
+    related: ['avi-to-mp4', 'movie-converter', 'video-converter', 'compress-video'],
+  },
+  {
+    slug: 'webm-to-mp3', cat: 'video', focus: 'media', name: 'WebM to MP3', from: 'WebM', to: 'MP3',
+    title: 'WebM to MP3 Converter: Batch, Free, No Upload | BatchConv',
+    desc: 'Convert WebM video or audio files to MP3 in bulk, in your browser. Keeps just the sound. Free, private, no file size limit.',
+    h1: 'WebM to MP3, <span class="hl">just the sound</span>.',
+    lede: 'Screen recordings, browser recordings and saved web clips often arrive as WebM. Keep the audio as MP3 that every player understands.',
+    preset: { 'm-video': 'mp3', 'm-abr': '192k' },
+    hopper: 'Drop your WebM files in.',
+    steps: [step.add('WebM files'), ['Pick a bitrate', '192k is set, great for music. 96–128k is plenty for speech.'], step.save],
+    about: [
+      'WebM files carry Opus or Vorbis audio. BatchConv decodes it and encodes MP3 with the LAME encoder, entirely in this tab.',
+      'Audio-only WebM files work too, and so does a mix of WebM, MP4 and MOV in one batch.',
+    ],
+    faq: [
+      ['Can I download WebM files from websites with this?', 'No. BatchConv converts files you already have; it can’t fetch anything from other websites.'],
+      ['What if a WebM has no sound?', 'That file shows a clear “no audio track” message and the rest of the batch carries on.'],
+    ],
+    related: ['video-to-mp3', 'webm-to-mp4', 'ogg-to-mp3', 'audio-converter'],
+  },
   // ---------------- audio ----------------
+  {
+    slug: 'audio-converter', cat: 'audio', focus: 'media', lock: false, name: 'Audio converter', from: 'Any audio', to: 'MP3 · WAV · FLAC · M4A',
+    title: 'Free Audio Converter: MP3, WAV, FLAC, M4A in Bulk | BatchConv',
+    desc: 'Free online audio converter that runs in your browser. Convert WAV, FLAC, M4A, OGG, WMA and AAC to MP3, WAV, FLAC, M4A, OGG or Opus, hundreds at a time.',
+    h1: 'Every audio format, <span class="hl">a hundred files at a time</span>.',
+    lede: 'Music, recordings, samples and voice notes: pick one output format and convert the whole folder without uploading anything.',
+    preset: { 'm-audio': 'mp3' },
+    hopper: 'Drop your audio files in.',
+    steps: [step.add('audio files'), ['Pick the output', 'MP3 is set: it plays everywhere. FLAC and WAV are lossless; M4A and Opus are smaller at the same quality.'], step.save],
+    about: [
+      'BatchConv reads MP3, WAV, FLAC, M4A, AAC, OGG, Opus, WMA, AIFF, AMR and AC3, and writes MP3, M4A, WAV, FLAC, OGG and Opus.',
+      'Choose the bitrate under “More settings”: 128k is fine for speech, 192k for most music, 320k for the best MP3 quality.',
+    ],
+    faq: [
+      ['Which audio format is best?', 'MP3 for compatibility, FLAC to keep perfect quality, M4A or Opus for the smallest files at good quality, WAV for editing software.'],
+      ['Does converting MP3 to FLAC improve quality?', 'No. Converting a lossy file to a lossless format keeps exactly what is there; it can’t restore detail the MP3 already removed.'],
+    ],
+    related: ['wav-to-mp3', 'flac-to-mp3', 'm4a-to-mp3', 'video-to-mp3'],
+  },
   {
     slug: 'wav-to-mp3', cat: 'audio', focus: 'media', name: 'WAV to MP3', from: 'WAV', to: 'MP3',
     title: 'WAV to MP3 Converter: Batch, Free, No Upload | BatchConv',
@@ -260,6 +359,42 @@ module.exports = [
     related: ['m4a-to-mp3', 'wav-to-mp3', 'video-to-mp3', 'flac-to-mp3'],
   },
 
+  {
+    slug: 'wma-to-mp3', cat: 'audio', focus: 'media', name: 'WMA to MP3', from: 'WMA', to: 'MP3',
+    title: 'WMA to MP3 Converter: Batch, Free, No Upload | BatchConv',
+    desc: 'Convert old Windows Media Audio WMA files to MP3 in bulk, right in your browser. Rescue a whole music library. Free, private, no limits.',
+    h1: 'A WMA music library, <span class="hl">as MP3</span>.',
+    lede: 'Songs ripped years ago with Windows Media Player won’t play on most phones or cars. Turn the whole collection into MP3 in one go.',
+    preset: { 'm-audio': 'mp3', 'm-abr': '192k' },
+    hopper: 'Drop your WMA files or music folder in.',
+    steps: [step.add('WMA files, or the whole music folder'), ['Pick a bitrate', '192k is set. WMA rips were often 128k; going higher than the original doesn’t add quality.'], step.save],
+    about: [
+      'BatchConv decodes WMA with FFmpeg and encodes MP3 with LAME, both running inside this tab. Song titles and artist tags are carried over where possible.',
+      'Drop the whole music folder: non-audio files such as cover images are sorted to their own station or skipped.',
+    ],
+    faq: [
+      ['Can it convert protected (DRM) WMA files?', 'No. Copy-protected WMA files from old music stores can’t be decoded.'],
+      ['Will my folder structure be kept?', 'Results are named after each original file. With “Save to folder” (Chrome and Edge) they’re written into one folder you choose.'],
+    ],
+    related: ['m4a-to-mp3', 'flac-to-mp3', 'aac-to-mp3', 'audio-converter'],
+  },
+  {
+    slug: 'aac-to-mp3', cat: 'audio', focus: 'media', name: 'AAC to MP3', from: 'AAC', to: 'MP3',
+    title: 'AAC to MP3 Converter: Batch, Free, No Upload | BatchConv',
+    desc: 'Convert AAC audio files to MP3 in bulk in your browser. For older players, car stereos and apps that don’t accept AAC. Free, private, no limits.',
+    h1: 'AAC to MP3 <span class="hl">for older players</span>.',
+    lede: 'AAC sounds great, but plenty of car stereos, DJ tools and older players only take MP3. Convert a whole batch without uploading it.',
+    preset: { 'm-audio': 'mp3', 'm-abr': '192k' },
+    hopper: 'Drop your AAC files in.',
+    steps: [step.add('AAC files'), step.convert, step.save],
+    about: [
+      'BatchConv reads raw .aac files as well as AAC inside .m4a, and writes MP3 with the LAME encoder. 192k keeps music sounding close to the original.',
+    ],
+    faq: [
+      ['What’s the difference between AAC and M4A?', 'AAC is the audio codec; M4A is the container it usually comes in. Both kinds of file convert the same way here.'],
+    ],
+    related: ['m4a-to-mp3', 'wma-to-mp3', 'wav-to-mp3', 'audio-converter'],
+  },
   // ---------------- pdf ----------------
   {
     slug: 'compress-pdf', cat: 'pdf', focus: 'pdf', name: 'Compress PDF', from: 'PDF', to: 'Smaller PDF',
@@ -358,6 +493,25 @@ module.exports = [
   },
 
   // ---------------- image ----------------
+  {
+    slug: 'image-converter', cat: 'image', focus: 'image', lock: false, name: 'Image converter', from: 'Any image', to: 'JPG · PNG · WebP · PDF',
+    title: 'Free Image Converter: JPG, PNG, WebP in Bulk, No Upload | BatchConv',
+    desc: 'Free online image converter that runs in your browser. Convert PNG, JPG, WebP, GIF, BMP, AVIF and SVG to JPG, PNG, WebP or PDF, hundreds at a time.',
+    h1: 'An image converter <span class="hl">for whole folders</span>.',
+    lede: 'Change the format of hundreds of images at once, resize them on the way if you like, and never upload a single one.',
+    preset: { 'i-fmt': 'jpg', 'i-q': '85' },
+    hopper: 'Drop your images in.',
+    steps: [step.add('images'), ['Pick the output', 'JPG is set, the most compatible choice for photos. PNG keeps transparency; WebP is smallest; PDF bundles them.'], step.save],
+    about: [
+      'BatchConv reads JPG, PNG, WebP, GIF (first frame), BMP, AVIF and SVG, and HEIC where your browser supports it. It writes JPG, PNG, WebP, one PDF per image, or all images in a single PDF.',
+      'Resize while converting: by longest side, width, height, percentage, or to an exact size with cropping. A live preview shows the result before you start.',
+    ],
+    faq: [
+      ['Which image format should I use?', 'JPG for photos that need to open everywhere, PNG for screenshots, logos and anything with transparency, WebP for the smallest files on websites.'],
+      ['Can it convert iPhone HEIC photos?', 'Only in browsers that can open HEIC themselves, which today mainly means Safari. In Chrome, Edge and Firefox HEIC files will show an error.'],
+    ],
+    related: ['png-to-jpg', 'webp-to-jpg', 'compress-images', 'resize-images'],
+  },
   {
     slug: 'png-to-jpg', cat: 'image', focus: 'image', name: 'PNG to JPG', from: 'PNG', to: 'JPG',
     title: 'PNG to JPG Converter: Batch Convert Hundreds Free | BatchConv',
@@ -473,6 +627,81 @@ module.exports = [
       ['Can I resize and convert at the same time?', 'Yes. Choose JPG, PNG or WebP instead of “Same format”, or turn them into a PDF.'],
     ],
     related: ['png-to-webp', 'png-to-jpg', 'jpg-to-pdf', 'compress-video'],
+  },
+  {
+    slug: 'compress-images', cat: 'image', focus: 'image', name: 'Compress images', from: 'Images', to: 'Smaller images',
+    title: 'Image Compressor: Compress JPG, PNG, WebP in Bulk, Free | BatchConv',
+    desc: 'Compress hundreds of images at once in your browser. Shrink photos for websites, email and uploads while keeping them sharp. No upload, no limits.',
+    h1: 'Compress images <span class="hl">without uploading them</span>.',
+    lede: 'Make photos and screenshots small enough for websites, email and upload forms, the whole folder at once.',
+    preset: { 'i-fmt': 'keep', 'i-mode': 'long', 'i-size': '2560', 'i-q': '75' },
+    hopper: 'Drop your images in.',
+    steps: [step.add('images'), ['Check the settings', 'Each image keeps its format, is capped at 2560 px on the longest side and saved at 75% quality. Lower the size or quality for smaller files.'], step.save],
+    about: [
+      'Most of the saving comes from two things: limiting the pixel size (a 12-megapixel phone photo is far bigger than any screen needs) and re-saving JPG and WebP at a sensible quality.',
+      'PNG is lossless, so its quality setting doesn’t apply; to make PNGs much smaller, reduce their size or switch the output to WebP, which keeps transparency.',
+      'Each file’s new size appears in the queue as it finishes, and the total is shown at the top.',
+    ],
+    faq: [
+      ['How much smaller will my images get?', 'Phone photos usually shrink by 70–90% at these settings. Images that are already small and well compressed may barely change.'],
+      ['Will compressed photos look worse?', 'At 75% quality and 2560 px, differences are very hard to see on screen. Raise the quality to 85% for photos you might print.'],
+    ],
+    related: ['resize-images', 'png-to-webp', 'compress-pdf', 'compress-video'],
+  },
+  {
+    slug: 'webp-to-png', cat: 'image', focus: 'image', name: 'WebP to PNG', from: 'WebP', to: 'PNG',
+    title: 'WebP to PNG Converter: Batch, Free, No Upload | BatchConv',
+    desc: 'Convert WebP images to PNG in bulk in your browser. Keeps transparency and full quality. Free, private, no limits.',
+    h1: 'WebP to PNG, <span class="hl">transparency intact</span>.',
+    lede: 'Images saved from websites often arrive as WebP, which many editors and upload forms reject. PNG opens everywhere and keeps transparent backgrounds.',
+    preset: { 'i-fmt': 'png' },
+    hopper: 'Drop your WebP files in.',
+    steps: [step.add('WebP files'), step.convert, step.save],
+    about: [
+      'PNG is lossless, so the converted image looks exactly like the WebP did, transparent areas included. PNG files are usually larger than WebP; if size matters more than editing, choose JPG instead.',
+      'Animated WebP files are saved as a still PNG of their first frame.',
+    ],
+    faq: [
+      ['WebP to PNG or WebP to JPG?', 'PNG if the image has transparency or you’ll edit it; JPG if it’s a photo and you want a smaller file.'],
+    ],
+    related: ['webp-to-jpg', 'png-to-webp', 'image-converter', 'compress-images'],
+  },
+  {
+    slug: 'svg-to-png', cat: 'image', focus: 'image', name: 'SVG to PNG', from: 'SVG', to: 'PNG',
+    title: 'SVG to PNG Converter: Batch, Any Size, No Upload | BatchConv',
+    desc: 'Convert SVG icons, logos and illustrations to PNG in bulk, at any size, right in your browser. Transparent background kept. Free, no upload.',
+    h1: 'SVG to PNG <span class="hl">at any size</span>.',
+    lede: 'Export a whole folder of icons and logos as transparent PNGs, at their own size or scaled to exactly the width you need.',
+    preset: { 'i-fmt': 'png', 'i-mode': 'width', 'i-size': '1024', 'i-noup': false },
+    hopper: 'Drop your SVG files in.',
+    steps: [step.add('SVG files'), ['Set the width', '1024 px is set, and SVGs are scaled up to it, since vectors stay sharp at any size. Pick another width or “Keep original size”.'], step.save],
+    about: [
+      'SVG is a vector format, so it can be rendered at any size without getting blurry. BatchConv draws each SVG at the width you choose and saves it as a PNG with a transparent background.',
+      'SVGs are drawn by your browser, so files that rely on external fonts or images may look different; fully self-contained SVGs convert exactly.',
+    ],
+    faq: [
+      ['Is the background transparent?', 'Yes. PNG keeps the transparent areas of the SVG. Choose JPG instead if you want a white background.'],
+      ['Can I make several sizes, like 512 and 1024?', 'Run the batch once per size: convert, change the width, press Reset, and convert again.'],
+    ],
+    related: ['png-to-jpg', 'png-to-webp', 'image-converter', 'resize-images'],
+  },
+  {
+    slug: 'png-to-pdf', cat: 'image', focus: 'image', name: 'PNG to PDF', from: 'PNG', to: 'PDF',
+    title: 'PNG to PDF: Combine PNG Images Into One PDF Free | BatchConv',
+    desc: 'Turn many PNG images, screenshots or scans into a single PDF (or one PDF each) right in your browser. Free, private, nothing uploaded.',
+    h1: 'Screenshots and scans <span class="hl">into one PDF</span>.',
+    lede: 'Combine PNG screenshots, diagrams or scanned pages into one tidy PDF, a page per image, in the order you add them.',
+    preset: { 'i-fmt': 'pdf-one', 'i-mode': 'long', 'i-size': '2560', 'i-q': '85' },
+    hopper: 'Drop your PNG files in order.',
+    steps: [step.add('PNG files, in order'), ['Choose one file or many', '“PDF · one file” is set. Switch to “PDF · each” for a separate PDF per image.'], ['Download images.pdf', 'The combined PDF appears above the queue.']],
+    about: [
+      'Each image becomes a page sized to fit it. Images are capped at 2560 px on the longest side, which keeps text in screenshots sharp while the PDF stays a sensible size.',
+      'Transparent areas become white on the PDF page.',
+    ],
+    faq: [
+      ['Can I mix PNG and JPG in one PDF?', 'Yes. Any images you add go into the same PDF, in queue order.'],
+    ],
+    related: ['jpg-to-pdf', 'merge-pdf', 'png-to-jpg', 'compress-pdf'],
   },
 ];
 
