@@ -125,20 +125,44 @@
       <div class="field">
         <span class="lbl">Images become</span>
         <select id="i-fmt" aria-label="Image output format">
-          <option value="jpg" data-short="JPG" selected>JPG</option>
+          <option value="keep" data-short="Same format" selected>Keep each image’s format</option>
+          <option value="jpg" data-short="JPG">JPG</option>
           <option value="png" data-short="PNG">PNG</option>
           <option value="webp" data-short="WebP">WebP</option>
           <option value="pdf-each" data-short="PDF · each">PDF (one per image)</option>
           <option value="pdf-one" data-short="PDF · one file">PDF (all in one file)</option>
         </select>
       </div>
-      <div class="field"><label class="lbl" for="i-max">Longest side</label>
-        <select id="i-max">
-          <option value="0" selected>Keep original</option><option value="3840">3840 px · 4K</option><option value="2560">2560 px</option>
-          <option value="1920">1920 px · Full HD</option><option value="1280">1280 px</option><option value="800">800 px · web thumbnail</option>
+      <div class="field">
+        <span class="lbl">Resize</span>
+        <select id="i-mode" aria-label="Resize mode">
+          <option value="none" data-short="Original size" selected>Keep original size</option>
+          <option value="long" data-short="Longest side">Longest side</option>
+          <option value="width" data-short="Width">Width</option>
+          <option value="height" data-short="Height">Height</option>
+          <option value="percent" data-short="%">Percentage</option>
+          <option value="exact" data-short="Exact size">Exact size</option>
         </select>
       </div>
-      <div class="field">
+      <div class="field" id="i-size-row" hidden>
+        <label class="lbl" for="i-size" id="i-size-lbl">Longest side</label>
+        <div class="size-row">
+          <input type="number" id="i-size" min="1" max="20000" step="1" value="1920" inputmode="numeric">
+          <span class="unit" id="i-unit">px</span>
+          <span class="size-h" id="i-h-wrap" hidden><span class="unit">×</span><input type="number" id="i-h" min="1" max="20000" step="1" value="1080" inputmode="numeric" aria-label="Height in pixels"><span class="unit">px</span></span>
+        </div>
+        <div class="size-quick" id="i-quick"></div>
+      </div>
+      <div class="field" id="i-fit-row" hidden>
+        <span class="lbl">Shape</span>
+        <select id="i-fit" aria-label="How to reach the exact size">
+          <option value="fit" data-short="Fit inside" selected>Fit inside the box, no cropping</option>
+          <option value="crop" data-short="Crop to fill">Fill the box, crop the edges</option>
+          <option value="stretch" data-short="Stretch">Stretch to the box</option>
+        </select>
+      </div>
+      <label class="switch" id="i-noup-row" hidden><input type="checkbox" id="i-noup" checked><span>Never enlarge<small>Images already smaller than the target keep their size.</small></span></label>
+      <div class="field" id="i-q-row">
         <label class="lbl" for="i-q">Quality <span class="val" id="i-q-v"></span></label>
         <input type="range" id="i-q" min="30" max="100" value="85">
       </div>

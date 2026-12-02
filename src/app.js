@@ -174,7 +174,7 @@ function chipify(id) {
   sel.classList.add('sr-only'); sel.tabIndex = -1;
   sel.after(wrap);
 }
-['m-video', 'm-audio', 'p-action', 'i-fmt', 'p-fmt'].forEach(chipify);
+['m-video', 'm-audio', 'p-action', 'i-fmt', 'p-fmt', 'i-mode', 'i-fit'].forEach(chipify);
 
 function syncPdfUI() {
   const a = $('p-action').value;
@@ -189,6 +189,38 @@ function syncPdfUI() {
   }[a];
 }
 $('p-action').addEventListener('change', syncPdfUI); $('p-fmt').addEventListener('change', syncPdfUI); syncPdfUI();
+
+// Image resizer. Pixel and percentage modes remember their own last value.
+const IMG_QUICK = {
+  long: [800, 1280, 1920, 2560, 3840], width: [640, 1080, 1280, 1920], height: [480, 720, 1080, 1440],
+  percent: [25, 50, 75, 150], exact: [[1080, 1080], [1080, 1350], [1920, 1080], [1200, 630]],
+};
+let lastPx = 1920, lastPct = 50, lastMode = $('i-mode').value;
+function syncImageUI() {
+  const mode = $('i-mode').value, fit = $('i-fit').value, fmt = $('i-fmt').value, size = $('i-size');
+  if ((mode === 'percent') !== (lastMode === 'percent')) {
+    if (lastMode === 'percent') { lastPct = +size.value || lastPct; size.value = lastPx; }
+    else if (lastMode !== 'none') { lastPx = +size.value || lastPx; size.value = lastPct; }
+    else size.value = mode === 'percent' ? lastPct : lastPx;
+  }
+  lastMode = mode;
+  $('i-size-row').hidden = mode === 'none';
+  $('i-size-lbl').textContent = { long: 'Longest side', width: 'Width', height: 'Height', percent: 'Scale', exact: 'Width × height' }[mode] || '';
+  $('i-unit').textContent = mode === 'percent' ? '%' : 'px';
+  size.max = mode === 'percent' ? 1000 : 20000;
+  $('i-h-wrap').hidden = mode !== 'exact';
+  $('i-fit-row').hidden = mode !== 'exact';
+  $('i-noup-row').hidden = mode === 'none' || mode === 'percent' || (mode === 'exact' && fit !== 'fit');
+  $('i-q-row').hidden = fmt === 'png';
+  const quick = $('i-quick'); quick.textContent = '';
+  for (const q of IMG_QUICK[mode] || []) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'chip';
+    b.textContent = Array.isArray(q) ? q[0] + '×' + q[1] : q + (mode === 'percent' ? '%' : '');
+    b.onclick = () => { size.value = Array.isArray(q) ? q[0] : q; if (Array.isArray(q)) $('i-h').value = q[1]; };
+    quick.appendChild(b);
+  }
+}
+['i-mode', 'i-fit', 'i-fmt'].forEach((id) => $(id).addEventListener('change', syncImageUI)); syncImageUI();
 
 // Landing pages (e.g. /pdf-to-png/) preselect their conversion via <body data-preset='{"id":"value"}'>.
 (function applyPreset() {
@@ -220,7 +252,8 @@ function settings() {
     mVideo: $('m-video').value, mAudio: $('m-audio').value, res: +$('m-res').value, crf: +$('m-crf').value,
     preset: $('m-preset').value, abr: $('m-abr').value, copy: $('m-copy').checked,
     pAction: $('p-action').value, pFmt: $('p-fmt').value, dpi: +$('p-dpi').value, pQ: +$('p-q').value / 100,
-    iFmt: $('i-fmt').value, iMax: +$('i-max').value, iQ: +$('i-q').value / 100,
+    iFmt: $('i-fmt').value, iMode: $('i-mode').value, iSize: +$('i-size').value, iH: +$('i-h').value,
+    iFit: $('i-fit').value, iNoUp: $('i-noup').checked, iQ: +$('i-q').value / 100,
     conc: +$('conc').value,
   };
 }
@@ -717,29 +750,73 @@ async function decodeImage(file) {
     finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
   }
 }
+// Works out which part of the source to draw (sx, sy, sw, sh) and the output size (dw, dh).
+function planResize(w, h, s) {
+  const clamp = (v, max) => Math.min(max, Math.max(1, Math.round(v) || 1));
+  const S = clamp(s.iSize, s.iMode === 'percent' ? 1000 : 20000), H = clamp(s.iH, 20000);
+  const p = { sx: 0, sy: 0, sw: w, sh: h };
+  let k = 1;
+  switch (s.iMode) {
+    case 'long': k = S / Math.max(w, h); break;
+    case 'width': k = S / w; break;
+    case 'height': k = S / h; break;
+    case 'percent': return { ...p, dw: clamp(w * S / 100, 1e6), dh: clamp(h * S / 100, 1e6) };
+    case 'exact':
+      if (s.iFit === 'stretch') return { ...p, dw: S, dh: H };
+      if (s.iFit === 'crop') { // cut the centre to the box's shape, then scale to the box
+        const r = S / H;
+        if (w / h > r) { p.sw = h * r; p.sx = (w - p.sw) / 2; } else { p.sh = w / r; p.sy = (h - p.sh) / 2; }
+        return { ...p, dw: S, dh: H };
+      }
+      k = Math.min(S / w, H / h); break;
+    default: return { ...p, dw: w, dh: h };
+  }
+  if (s.iNoUp && k > 1) k = 1;
+  return { ...p, dw: clamp(w * k, 1e6), dh: clamp(h * k, 1e6) };
+}
 async function imageToCanvasBlob(file, s, type, it) {
   const img = await decodeImage(file);
-  let w = img.width || img.naturalWidth, h = img.height || img.naturalHeight;
-  if (!w || !h) { w = 1024; h = 1024; }
-  if (s.iMax && Math.max(w, h) > s.iMax) { const k = s.iMax / Math.max(w, h); w = Math.round(w * k); h = Math.round(h * k); }
+  let w0 = img.width || img.naturalWidth, h0 = img.height || img.naturalHeight;
+  if (!w0 || !h0) { w0 = 1024; h0 = 1024; }
+  let { sx, sy, sw, sh, dw: w, dh: h } = planResize(w0, h0, s);
   if (w * h > MAX_IMAGE_PIXELS) {
-    const k = Math.sqrt(MAX_IMAGE_PIXELS / (w * h)); w = Math.floor(w * k); h = Math.floor(h * k);
+    const k = Math.sqrt(MAX_IMAGE_PIXELS / (w * h)); w = Math.max(1, Math.floor(w * k)); h = Math.max(1, Math.floor(h * k));
     if (it) it.note = 'Done · scaled to ' + w + '×' + h + ' (50 MP limit)';
   }
+  // Big reductions are done in halving steps, which keeps fine detail sharper than one jump.
+  let src = img, step = null;
+  while (sw / 2 >= w && sh / 2 >= h) {
+    const c = document.createElement('canvas'); c.width = Math.round(sw / 2); c.height = Math.round(sh / 2);
+    const x = c.getContext('2d'); x.imageSmoothingQuality = 'high';
+    x.drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    if (step) step.width = step.height = 0;
+    step = src = c; sx = sy = 0; sw = c.width; sh = c.height;
+  }
   const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const ctx = c.getContext('2d');
+  const ctx = c.getContext('2d'); ctx.imageSmoothingQuality = 'high';
   if (type === 'image/jpeg') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); }
-  ctx.drawImage(img, 0, 0, w, h);
+  ctx.drawImage(src, sx, sy, sw, sh, 0, 0, w, h);
+  if (step) step.width = step.height = 0;
   if (img.close) img.close();
   const blob = await canvasToBlob(c, type, s.iQ);
   c.width = c.height = 0;
   if (!blob) throw new Error('Could not encode image');
-  return { blob, w, h };
+  return { blob, w, h, w0, h0 };
 }
+// "Keep each image's format": JPG, PNG and WebP stay as they are; formats the browser can't
+// write (GIF, BMP, AVIF, SVG, HEIC, TIFF, ICO) become PNG, which is lossless and keeps transparency.
+function keepFormatType(file) {
+  const e = extOf(file.name), t = file.type;
+  if (t === 'image/jpeg' || ['jpg', 'jpeg', 'jfif'].includes(e)) return 'image/jpeg';
+  if (t === 'image/webp' || e === 'webp') return 'image/webp';
+  return 'image/png';
+}
+const sizeNote = (r) => r.w !== r.w0 || r.h !== r.h0 ? r.w0 + '×' + r.h0 + ' → ' + r.w + '×' + r.h : '';
 async function processImage(it, s) {
   const name = baseOf(it.file.name);
   if (s.iFmt === 'pdf-each') {
-    const { blob, w, h } = await imageToCanvasBlob(it.file, s, 'image/jpeg', it);
+    const r = await imageToCanvasBlob(it.file, s, 'image/jpeg', it), { blob, w, h } = r;
+    if (!it.note && sizeNote(r)) it.note = 'Done · ' + sizeNote(r);
     const d = await PDFLib.PDFDocument.create();
     const img = await d.embedJpg(new Uint8Array(await blob.arrayBuffer()));
     const pw = w * 0.75, ph = h * 0.75;
@@ -747,10 +824,15 @@ async function processImage(it, s) {
     await emit(it, name + '.pdf', new Blob([await d.save()], { type: 'application/pdf' }));
     return;
   }
-  const type = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }[s.iFmt];
-  const { blob } = await imageToCanvasBlob(it.file, s, type, it);
+  const type = s.iFmt === 'keep' ? keepFormatType(it.file) : { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }[s.iFmt];
+  const r = await imageToCanvasBlob(it.file, s, type, it), { blob } = r;
   const ext = blob.type === 'image/webp' ? 'webp' : blob.type === 'image/png' ? 'png' : 'jpg';
-  if (ext !== s.iFmt) it.note = 'Done · saved as ' + ext.toUpperCase() + ' (browser can’t write ' + s.iFmt.toUpperCase() + ')';
+  const wanted = type.split('/')[1].replace('jpeg', 'jpg');
+  const notes = [];
+  if (!it.note && sizeNote(r)) notes.push(sizeNote(r));
+  if (ext !== wanted) notes.push('saved as ' + ext.toUpperCase() + ' (browser can’t write ' + wanted.toUpperCase() + ')');
+  else if (s.iFmt === 'keep' && !['jpg', 'jpeg', 'jfif', 'png', 'webp'].includes(extOf(it.file.name))) notes.push('saved as PNG');
+  if (notes.length) it.note = 'Done · ' + notes.join(' · ');
   await emit(it, name + '.' + ext, blob);
 }
 async function combineImages(list, s) {
